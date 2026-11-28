@@ -27,6 +27,7 @@ from prompt_toolkit.styles import Style
 
 from .. import __version__
 from ..rrc import protocol as p
+from ..rrc.radio import airtime_seconds
 from ..rrc.session import Event, Session
 from . import theme
 from .logo import load_logo
@@ -47,6 +48,7 @@ HELP = [
     "/nick <nuovo>          cambia nick",
     "/window <n>            va alla finestra n (anche Alt+1…9, Ctrl-N, Ctrl-P)",
     "/ping, /clear, /quit   lag, pulisce lo schermo, esce",
+    "/coda [svuota|forza]   messaggi trattenuti per il duty cycle della radio",
     "/<altro> ...           qualsiasi altro comando va all'hub (/list, /stats...)",
     "PageUp/PageDown scorrono, Tab completa i nick, Ctrl-L ridisegna",
 ]
@@ -59,6 +61,8 @@ class BitchRApp:
     def __init__(self, session: Session, rooms: List[str], logo: str = "auto", bell: bool = True) -> None:
         self.session = session
         self.link = None  # HubLink, set by the caller before run()
+        self.radio = None  # RadioMonitor, optional
+        self.outbox: List[tuple] = []  # (kind, target, nick, text) held for the duty cycle
         self.bell = bell
         self.lag: Optional[float] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
@@ -242,8 +246,14 @@ class BitchRApp:
                 out.append(("", "" if first else ","))
                 out.append((theme.ACT_MENTION if x.mention else "", str(i + 1)))
                 first = False
-        out.append(("", f"] [Hub: {hub} {hops}hop] "))
+        out.append(("", f"] [Hub: {hub} {hops}hop{self._radio_label()}] "))
         return out
+
+    def _radio_label(self) -> str:
+        r = self.radio.state if self.radio is not None else None
+        if r is None or not r.fresh or not r.interface:
+            return ""
+        return f" {r.short_name or r.interface}" if r.radio else " LAN"
 
     def _status2(self) -> StyleAndTextTuples:
         s, w = self.session, self.win
@@ -253,10 +263,42 @@ class BitchRApp:
             lag = self.link.rtt
         lag_s = f"{lag:.1f}s" if isinstance(lag, (int, float)) else "?"
         used = len(self.input.text.encode("utf-8"))
-        conn = "" if self.link is not None and self.link.connected.is_set() else " [non connesso]"
-        more = " [-- MORE --]" if w.scroll else ""
-        return [("", f"[O/0 N/{len(people)} V/0] [Lag {lag_s}] [Byte {used}/{s.max_body()}]{conn}{more}"
-                     f"  -bitchr {__version__}-")]
+        out: StyleAndTextTuples = [("", f"[O/0 N/{len(people)} V/0] [Lag {lag_s}] ")]
+        out += self._air()
+        cost = self._cost(self.input.text) if self.input.text else None
+        out.append(("", f"[Byte {used}/{s.max_body()}" + (f" ~{cost:.1f}s" if cost is not None else "") + "]"))
+        if self.outbox:
+            out += [("", " "), (theme.ACT_MENTION, f"[coda {len(self.outbox)}]")]
+        if not (self.link is not None and self.link.connected.is_set()):
+            out.append(("", " [non connesso]"))
+        if w.scroll:
+            out.append(("", " [-- MORE --]"))
+        out.append(("", f"  -bitchr {__version__}-"))
+        return out
+
+    def _air(self) -> StyleAndTextTuples:
+        """[Air 0.84%/1%]: our radio's airtime over the last hour, coloured by margin."""
+        r = self.radio.state if self.radio is not None else None
+        if r is None or not r.fresh or not r.radio or r.airtime_long is None:
+            return []
+        limit = self.radio.max_airtime
+        style = ""
+        if limit and r.airtime_long >= limit:
+            style = theme.AIR_BAD
+        elif limit and r.airtime_long >= limit * 0.66:
+            style = theme.AIR_WARN
+        return [(style, f"[Air {r.airtime_long:.2f}%/1%]"), ("", " ")]
+
+    def _cost(self, text: str) -> Optional[float]:
+        """Seconds on the air for this text as one RRC message, if we go over a radio."""
+        r = self.radio.state if self.radio is not None else None
+        if r is None or not r.radio or not r.fresh:
+            return None
+        w = self.win
+        env = p.Envelope(p.T_MSG if w.kind != "query" else p.T_NOTICE, src=self.session.my_hash,
+                         room=w.name if w.kind == "room" else None, body=text, nick=self.session.nick,
+                         dst=w.peer if w.kind == "query" else None)
+        return airtime_seconds(len(p.encode(env)), r.bitrate)
 
     # ── keys ─────────────────────────────────────────────────────────────
 
@@ -441,6 +483,20 @@ class BitchRApp:
             new = new.encode("utf-8")[:limit].decode("utf-8", "ignore")
             old, s.nick = s.nick, new
             self._system(theme.format_event(Event("info", text=f"ora sei {new} (prima {old})"), new))
+        elif cmd in ("coda", "queue"):
+            if rest in ("svuota", "clear"):
+                n = len(self.outbox)
+                self.outbox.clear()
+                self._info(f"coda svuotata: {n} messaggi scartati")
+            elif rest in ("forza", "force"):
+                while self.outbox:
+                    self.flush_outbox(force=True)
+            elif not self.outbox:
+                self._info("nessun messaggio in coda")
+            else:
+                for kind, target, nick, text in self.outbox:
+                    where = f"*{nick}*" if kind == "private" else f"#{target}"
+                    self._info(f"in coda per {where}: {text}")
         elif cmd == "ping":
             self._send(p.Envelope(p.T_PING))
         elif cmd in ("who", "names"):
@@ -472,18 +528,45 @@ class BitchRApp:
             return True
         return False
 
-    def _say(self, mtype: int, room: str, text: str) -> None:
+    def _held(self, kind: str, target, nick: str, text: str) -> bool:
+        """Queue the message if the radio is at its duty-cycle limit."""
+        if self.radio is None or not self.radio.blocking():
+            return False
+        self.outbox.append((kind, target, nick, text))
+        r = self.radio.state
+        self._here([(theme.DARK, f"[coda] {text}  (radio al {r.airtime_long:.2f}% di airtime nell'ultima ora: "
+                                 f"parte appena scende sotto il {self.radio.max_airtime - 0.1:.1f}%)")])
+        return True
+
+    def flush_outbox(self, force: bool = False) -> None:
+        """Send one held message if the radio allows it (or if forced)."""
+        if not self.outbox or (not force and self.radio is not None and self.radio.blocking()):
+            return
+        kind, target, nick, text = self.outbox.pop(0)
+        if kind == "private":
+            self._private(target, nick, text, open_window=False, queued=True)
+        else:
+            self._say(p.T_ACTION if kind == "action" else p.T_MSG, target, text, queued=True)
+
+    def _say(self, mtype: int, room: str, text: str, queued: bool = False) -> None:
         s = self.session
-        if self._too_long(text) or not self._send(p.Envelope(mtype, room=room, body=text)):
+        if self._too_long(text):
+            return
+        if not queued and self._held("action" if mtype == p.T_ACTION else "msg", room, s.nick, text):
+            return
+        if not self._send(p.Envelope(mtype, room=room, body=text)):
             return
         # shown at once; the hub's echo carries the same id and is dropped
         self._to(self._room_window(room), theme.format_event(Event(
             "action" if mtype == p.T_ACTION else "msg", room=room, nick=s.nick, src=s.my_hash,
             text=text, own=True), s.nick))
 
-    def _private(self, peer: bytes, nick: str, text: str, open_window: bool = True) -> None:
+    def _private(self, peer: bytes, nick: str, text: str, open_window: bool = True,
+                 queued: bool = False) -> None:
         s = self.session
         if self._too_long(text):
+            return
+        if not queued and self._held("private", peer, nick, text):
             return
         try:
             env = s.direct_notice(peer, text)
@@ -500,12 +583,24 @@ class BitchRApp:
 
     # ── run ──────────────────────────────────────────────────────────────
 
+    async def _drain(self) -> None:
+        # one held message every 2 s at most: the queue must not turn into a burst
+        while True:
+            await asyncio.sleep(2.0)
+            if self.outbox and self.link is not None and self.link.connected.is_set():
+                self.flush_outbox()
+                self.app.invalidate()
+
     async def _run_async(self) -> None:
         self._loop = asyncio.get_running_loop()
         for ev in self._pending:
             self._on_event(ev)
         self._pending.clear()
-        await self.app.run_async()
+        drain = asyncio.ensure_future(self._drain())
+        try:
+            await self.app.run_async()
+        finally:
+            drain.cancel()
 
     def run(self) -> None:
         asyncio.run(self._run_async())

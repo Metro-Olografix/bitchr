@@ -81,8 +81,15 @@ def main(argv=None) -> None:
         raise SystemExit(2) from None
     link = HubLink(RNS, identity, a.hub_hash, session, ui.post, rooms=ui.rooms)
     ui.link = link
+    from .rrc.radio import RadioMonitor
+    radio = RadioMonitor(RNS.Reticulum.get_instance(), a.hub_hash, max_airtime=a.cfg.max_airtime,
+                         interval=a.cfg.radio_interval,
+                         on_change=lambda: ui.app.invalidate() if ui.app.is_running else None)
+    ui.radio = radio
     link.start()
+    radio.start()
     try:
         ui.run()
     finally:
+        radio.stop()
         link.stop()

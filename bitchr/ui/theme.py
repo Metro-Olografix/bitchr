@@ -29,13 +29,15 @@ HILITE = "bg:ansiyellow fg:ansiblack"
 
 STATUS_BAR = "bg:ansiblue fg:ansiwhite"
 ACT_MENTION = "bg:ansiblue fg:ansibrightyellow bold"
+AIR_WARN = "bg:ansiblue fg:ansibrightyellow bold"
+AIR_BAD = "bg:ansired fg:ansiwhite bold"
 INPUT = "fg:ansiwhite"
 PROMPT = "fg:ansibrightcyan"
 SCREEN = "bg:ansiblack fg:ansigray"
 
 # names a theme file may set in its [colors] table
 THEMABLE = ("gray", "dark", "white", "blue", "bblue", "cyan", "green", "yellow", "magenta",
-            "red", "hilite", "status_bar", "act_mention", "input", "prompt", "screen")
+            "red", "hilite", "status_bar", "act_mention", "air_warn", "air_bad", "input", "prompt", "screen")
 
 
 def load_theme(path: str) -> None:

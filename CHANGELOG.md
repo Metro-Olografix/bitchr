@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0 — 2026-11-28 (M4: LoRa in the status bar)
+
+- **The radio towards the hub**, read from the shared instance over its RPC
+  (the calls rnstatus and rnpath use, nothing extra to install): next-hop
+  interface, bitrate, airtime over ~15 s and ~1 h, channel load, noise floor.
+  `[Hub: RRC 1hop HeltecV3]`, or `LAN` when no radio is involved.
+- `[Air 0.84%/1%]`: our radio's airtime over the last hour against the legal
+  1% (EU 868 MHz), yellow from two thirds of the limit, red at the limit.
+- `[Byte 27/350 ~0.3s]`: while typing, the time on the air of that message as
+  one RNS link packet at the radio's bitrate.
+- **Duty-cycle queue:** while the airtime is at `[lora] max_airtime` (0.9% by
+  default, 0 disables) room and private messages are held, shown as `[coda]`,
+  and leave one every 2 s once it drops 0.1 points below; `[coda n]` in the bar;
+  `/coda` lists, `/coda forza` sends anyway, `/coda svuota` drops. Readings older
+  than 60 s, or a hub reached without a radio, never hold anything.
+
 ## 0.3.1 — 2026-11-28
 
 - **Lost packets over LoRa.** Single packets on an RNS link are not

@@ -4,8 +4,8 @@ A terminal client for **Reticulum Relay Chat** (RRC), with the look and feel of
 the old ircII client BitchX: black screen, 16 ANSI colours, two blue status bars
 and a command line. *BitchR* is a tribute to BitchX: the R stands for Reticulum.
 
-Status: **0.3.0 (M3)** — windows for the hub, rooms and private chats; full command
-set; config file, themes and logos from files.
+Status: **0.4.0 (M4)** — windows, full command set, config and themes; the radio
+towards the hub and its duty cycle in the status bar, with a queue at the limit.
 
 ## Run
 
@@ -51,6 +51,26 @@ status_bar = "bg:ansired fg:ansiwhite"
 hilite = "bg:ansimagenta fg:ansiblack"
 ```
 
+## LoRa
+
+When the hub is reached over a radio, BitchR reads that radio's statistics from
+the shared instance (no extra tool needed) and shows them:
+
+- `[Hub: RRC 1hop HeltecV3]` — hops and the interface used (`LAN` without radio);
+- `[Air 0.84%/1%]` — airtime over the last hour against the 1% legal limit on
+  868 MHz in Europe, yellow from two thirds, red at the limit;
+- `[Byte 27/350 ~0.3s]` — while you type: size and time on the air of the message.
+
+At `[lora] max_airtime` (default 0.9%) messages wait in a queue (`[coda n]`) and
+leave by themselves when the airtime drops; `/coda`, `/coda forza`,
+`/coda svuota`. Set `max_airtime = 0` to turn the queue off.
+
+```toml
+[lora]
+max_airtime = 0.9
+interval = 10
+```
+
 ## Windows and keys
 
 Window 1 is the hub; each room and each private chat gets its own window.
@@ -75,6 +95,7 @@ Window 1 is the hub; each room and each private chat gets its own window.
 | `/topic [text]` · `/who` · `/names` | the room |
 | `/kick` `/op` `/deop` `/voice` `/devoice` `/ban` `/invite <nick>` · `/mode <flags>` | moderation; the current room is added, or write `#room` first |
 | `/nick <new>` · `/window <n>` · `/ping` · `/clear` · `/help` · `/quit` | |
+| `/coda` · `/coda forza` · `/coda svuota` | messages held for the radio's duty cycle |
 | `/<anything else>` | sent to the hub as a command (`/list`, `/stats`, `/kline`...) |
 
 A private message needs the other person's full identity: BitchR learns it
@@ -101,7 +122,7 @@ against real hubs on a lab shared instance (see the docstring of
 
 ## Roadmap
 
-~~M2 protocol hardening~~ · ~~M3 windows and full command set~~ · M4 LoRa data
+~~M2 protocol hardening~~ · ~~M3 windows and full command set~~ · ~~M4 LoRa data~~
 (airtime, lag, byte budget) · M5 headless mode · M6 release.
 
 ## License

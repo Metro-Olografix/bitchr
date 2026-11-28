@@ -36,6 +36,13 @@ TEMPLATE = """\
 # theme = "~/.bitchr/theme.toml"
 # ring the terminal bell on mentions and private messages
 # bell = true
+
+[lora]
+# Hold room messages while our radio's airtime over the last hour is at this
+# percentage (EU 868 MHz: legal limit 1%); 0 disables the queue.
+# max_airtime = 0.9
+# seconds between readings of the radio statistics
+# interval = 10
 """
 
 
@@ -49,6 +56,8 @@ class Config:
     logo: str = "auto"
     theme: Optional[str] = None
     bell: bool = True
+    max_airtime: float = 0.9
+    radio_interval: float = 10.0
 
 
 def _str(v, where):
@@ -85,6 +94,15 @@ def load(path: str = CONFIG_PATH, write_template: bool = True) -> Config:
     if not isinstance(bell, bool):
         raise ValueError("ui.bell must be true or false")
     cfg.bell = bell
+    lora = data.get("lora", {}) or {}
+    for key, attr in (("max_airtime", "max_airtime"), ("interval", "radio_interval")):
+        if key in lora:
+            v = lora[key]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+                raise ValueError(f"lora.{key} must be a number >= 0")
+            setattr(cfg, attr, float(v))
+    if cfg.radio_interval < 2:
+        raise ValueError("lora.interval must be at least 2 seconds")
     return cfg
 
 
