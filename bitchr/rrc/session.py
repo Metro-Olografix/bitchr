@@ -1,0 +1,209 @@
+"""Client-side RRC session state: turns incoming envelopes into UI events.
+
+Kept apart from the Reticulum transport so it runs in tests with no network.
+
+Duplicates are recognised ONLY by envelope id. MeshChatX also drops any message
+whose sender, nick and text match one already in the last 500 of the room, so
+a "good morning" said twice never arrives; BitchR must not do that.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Optional, Set
+
+from . import protocol as p
+
+SEEN_IDS_MAX = 4096
+WHO_RE = re.compile(r"^members in (?P<room>\S+): (?P<list>.*)$")
+WHO_ITEM_RE = re.compile(r"(?P<nick>[^,()]+?) \((?P<hash>[0-9a-f]{6,32})\)")
+
+
+def short(h: Optional[bytes], n: int = 8) -> str:
+    return h.hex()[:n] if isinstance(h, (bytes, bytearray)) else "?"
+
+
+@dataclass
+class Event:
+    kind: str  # status welcome joined_self join part part_self msg action notice
+    #            direct_notice hub_notice who error lag
+    room: Optional[str] = None
+    nick: Optional[str] = None
+    src: Optional[bytes] = None
+    text: str = ""
+    ts: float = field(default_factory=time.time)
+    own: bool = False
+    mention: bool = False
+    extra: dict = field(default_factory=dict)
+
+
+class Session:
+    def __init__(self, my_hash: bytes, nick: str, emit: Callable[[Event], None]) -> None:
+        self.my_hash = bytes(my_hash)
+        self.nick = nick
+        self.emit = emit
+        self.welcome: Optional[p.Welcome] = None
+        self.hub_src: Optional[bytes] = None  # identity hash the hub signs its notices with
+        self.joined: Set[str] = set()
+        self.parting: Set[str] = set()
+        # room -> {hash prefix (12 hex) -> nick or None}
+        self.members: Dict[str, Dict[str, Optional[str]]] = {}
+        self.nicks: Dict[str, str] = {}  # hash prefix -> last nick seen
+        self._seen: "OrderedDict[bytes, None]" = OrderedDict()
+        self._sent: "OrderedDict[bytes, None]" = OrderedDict()
+        self._ping_sent: Dict[bytes, float] = {}
+
+    # ── bookkeeping ──────────────────────────────────────────────────────
+
+    @staticmethod
+    def key(h: Optional[bytes]) -> str:
+        return h.hex()[:12] if isinstance(h, (bytes, bytearray)) else "?"
+
+    def name_for(self, h: Optional[bytes], nick: Optional[str] = None) -> str:
+        if nick:
+            return nick
+        return self.nicks.get(self.key(h)) or short(h)
+
+    def _remember(self, store: "OrderedDict[bytes, None]", mid: bytes) -> None:
+        store[mid] = None
+        while len(store) > SEEN_IDS_MAX:
+            store.popitem(last=False)
+
+    def reset(self) -> None:
+        """A new link: the hub forgot our rooms; keep nicks and seen ids."""
+        self.welcome = None
+        self.joined.clear()
+        self.parting.clear()
+        self.members.clear()
+
+    # ── outgoing ─────────────────────────────────────────────────────────
+
+    def outgoing(self, env: p.Envelope) -> p.Envelope:
+        env.src = self.my_hash
+        if env.type in (p.T_MSG, p.T_ACTION, p.T_NOTICE, p.T_HELLO):
+            env.nick = self.nick
+        self._remember(self._sent, env.mid)
+        self._remember(self._seen, env.mid)
+        if env.type == p.T_PING:
+            self._ping_sent[env.mid] = time.monotonic()
+        if env.type == p.T_PART and env.room:
+            self.parting.add(env.room)
+        return env
+
+    def max_body(self) -> int:
+        return self.welcome.max_msg_body_bytes if self.welcome else p.DEFAULT_MAX_MSG_BODY_BYTES
+
+    # ── incoming ─────────────────────────────────────────────────────────
+
+    def handle(self, env: p.Envelope) -> None:
+        if env.mid:
+            if env.mid in self._seen and env.type in (p.T_MSG, p.T_ACTION, p.T_NOTICE):
+                return  # our own echo, or a redelivery: same id
+            self._remember(self._seen, env.mid)
+        handler = {
+            p.T_WELCOME: self._welcome, p.T_JOINED: self._joined, p.T_PARTED: self._parted,
+            p.T_MSG: self._msg, p.T_ACTION: self._msg, p.T_NOTICE: self._notice,
+            p.T_PONG: self._pong, p.T_ERROR: self._error, p.T_PING: lambda e: None,
+        }.get(env.type)
+        if handler is not None:
+            handler(env)
+
+    def _welcome(self, env: p.Envelope) -> None:
+        self.welcome = p.parse_welcome(env.body)
+        self.hub_src = env.src
+        self.emit(Event("welcome", text=self.welcome.hub,
+                        extra={"version": self.welcome.version, "max": self.welcome.max_msg_body_bytes}))
+
+    def _joined(self, env: p.Envelope) -> None:
+        room = p.normalize_room(env.room or "")
+        hashes = p.member_hashes(env.body)
+        if room not in self.joined:  # the hub's answer to our JOIN
+            self.joined.add(room)
+            self.members[room] = {self.key(h): self.nicks.get(self.key(h)) for h in hashes}
+            self.members[room][self.key(self.my_hash)] = self.nick
+            self.emit(Event("joined_self", room=room, nick=self.nick, src=self.my_hash, own=True))
+            return
+        if env.nick and hashes:
+            for h in hashes:
+                self.nicks[self.key(h)] = env.nick
+        targets = hashes or [None]
+        for h in targets:
+            name = env.nick or self.name_for(h)
+            if h is not None:
+                self.members.setdefault(room, {})[self.key(h)] = name
+            self.emit(Event("join", room=room, nick=name, src=h))
+
+    def _parted(self, env: p.Envelope) -> None:
+        room = p.normalize_room(env.room or "")
+        hashes = p.member_hashes(env.body)
+        if room in self.parting and not env.nick:
+            self.parting.discard(room)
+            self.joined.discard(room)
+            self.members.pop(room, None)
+            self.emit(Event("part_self", room=room, nick=self.nick, own=True))
+            return
+        for h in hashes or [None]:
+            name = env.nick or self.name_for(h)
+            if h is not None:
+                self.members.get(room, {}).pop(self.key(h), None)
+            else:  # no member list: drop by nick
+                for k, v in list(self.members.get(room, {}).items()):
+                    if v == name:
+                        self.members[room].pop(k)
+                        break
+            self.emit(Event("part", room=room, nick=name, src=h))
+
+    def _msg(self, env: p.Envelope) -> None:
+        if env.nick and env.src:
+            self.nicks[self.key(env.src)] = env.nick
+            room = p.normalize_room(env.room or "")
+            if room in self.members:
+                self.members[room][self.key(env.src)] = env.nick
+        own = env.src == self.my_hash
+        text = env.body if isinstance(env.body, str) else ""
+        self.emit(Event("action" if env.type == p.T_ACTION else "msg",
+                        room=p.normalize_room(env.room or "") or None,
+                        nick=self.name_for(env.src, env.nick), src=env.src, text=text,
+                        ts=env.ts / 1000.0, own=own,
+                        mention=not own and p.mentions(text, self.nick)))
+
+    def _notice(self, env: p.Envelope) -> None:
+        text = env.body if isinstance(env.body, str) else str(env.body)
+        if env.dst is not None:
+            self.emit(Event("direct_notice", nick=self.name_for(env.src, env.nick), src=env.src,
+                            text=text, mention=True))
+            return
+        from_hub = env.src is None or env.src == self.hub_src
+        if from_hub:
+            m = WHO_RE.match(text)
+            if m:
+                room = p.normalize_room(m.group("room"))
+                people = {it.group("hash")[:12]: it.group("nick").strip()
+                          for it in WHO_ITEM_RE.finditer(m.group("list"))}
+                for k, v in people.items():
+                    self.nicks[k] = v
+                if room in self.joined:
+                    self.members[room] = dict(people)
+                    self.members[room][self.key(self.my_hash)] = self.nick
+                self.emit(Event("who", room=room, extra={"people": people}))
+                return
+            self.emit(Event("hub_notice", room=p.normalize_room(env.room or "") or None,
+                            nick=self.welcome.hub if self.welcome else "hub", text=text))
+            return
+        self.emit(Event("notice", room=p.normalize_room(env.room or "") or None,
+                        nick=self.name_for(env.src, env.nick), src=env.src, text=text))
+
+    def _pong(self, env: p.Envelope) -> None:
+        # PONG carries its own id; the oldest outstanding ping is the one answered
+        if not self._ping_sent:
+            return
+        mid, sent = next(iter(self._ping_sent.items()))
+        self._ping_sent.pop(mid)
+        self.emit(Event("lag", extra={"seconds": time.monotonic() - sent}))
+
+    def _error(self, env: p.Envelope) -> None:
+        self.emit(Event("error", room=p.normalize_room(env.room or "") or None,
+                        text=env.body if isinstance(env.body, str) else str(env.body)))

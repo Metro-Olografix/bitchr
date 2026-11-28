@@ -1,0 +1,1 @@
+"""BitchR terminal interface."""

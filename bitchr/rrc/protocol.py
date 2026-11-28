@@ -1,0 +1,169 @@
+"""RRC wire format: CBOR maps with integer keys ("envelopes").
+
+Reference: the RRC documentation (https://rrc.kc1awv.net/) and the rrcd hub.
+Nothing here imports RNS, so the encoding rules are tested without a network.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+import cbor2
+
+RRC_VERSION = 1
+HUB_APP_NAME = "rrc"
+HUB_ASPECTS = ("hub",)
+
+# envelope keys
+K_V, K_T, K_ID, K_TS, K_SRC, K_ROOM, K_BODY, K_NICK, K_DST = 0, 1, 2, 3, 4, 5, 6, 7, 8
+
+# message types
+T_HELLO, T_WELCOME = 1, 2
+T_JOIN, T_JOINED, T_PART, T_PARTED = 10, 11, 12, 13
+T_MSG, T_NOTICE, T_ACTION = 20, 21, 22
+T_PING, T_PONG = 30, 31
+T_ERROR = 40
+T_RESOURCE_ENVELOPE = 50
+
+TYPE_NAMES = {T_HELLO: "HELLO", T_WELCOME: "WELCOME", T_JOIN: "JOIN", T_JOINED: "JOINED",
+              T_PART: "PART", T_PARTED: "PARTED", T_MSG: "MSG", T_NOTICE: "NOTICE",
+              T_ACTION: "ACTION", T_PING: "PING", T_PONG: "PONG", T_ERROR: "ERROR",
+              T_RESOURCE_ENVELOPE: "RESOURCE_ENVELOPE"}
+
+# HELLO / WELCOME bodies
+B_HELLO_NAME, B_HELLO_VER, B_HELLO_CAPS = 0, 1, 2
+B_WELCOME_HUB, B_WELCOME_VER, B_WELCOME_CAPS, B_WELCOME_LIMITS = 0, 1, 2, 3
+
+# WELCOME limits
+L_MAX_NICK_BYTES, L_MAX_ROOM_NAME_BYTES, L_MAX_MSG_BODY_BYTES = 0, 1, 2
+L_MAX_ROOMS_PER_SESSION, L_RATE_LIMIT_MSGS_PER_MINUTE = 3, 4
+
+# capabilities
+CAP_RESOURCE_ENVELOPE, CAP_ACTION, CAP_DIRECT_NOTICE = 0, 1, 2
+
+# resource envelope body
+B_RES_ID, B_RES_KIND, B_RES_SIZE, B_RES_SHA256 = 0, 1, 2, 3
+
+DEFAULT_MAX_MSG_BODY_BYTES = 350
+CLIENT_NAME = "bitchr"
+
+
+@dataclass
+class Envelope:
+    type: int
+    src: Optional[bytes] = None
+    room: Optional[str] = None
+    body: Any = None
+    nick: Optional[str] = None
+    dst: Optional[bytes] = None
+    mid: bytes = field(default_factory=lambda: os.urandom(8))
+    ts: int = field(default_factory=lambda: int(time.time() * 1000))
+
+    @property
+    def type_name(self) -> str:
+        return TYPE_NAMES.get(self.type, str(self.type))
+
+
+def encode(env: Envelope) -> bytes:
+    obj: dict = {K_V: RRC_VERSION, K_T: int(env.type), K_ID: bytes(env.mid), K_TS: int(env.ts)}
+    if env.src is not None:
+        obj[K_SRC] = bytes(env.src)
+    if env.room is not None:
+        obj[K_ROOM] = env.room
+    if env.body is not None:
+        obj[K_BODY] = env.body
+    if env.nick:
+        obj[K_NICK] = env.nick
+    if env.dst is not None:
+        obj[K_DST] = bytes(env.dst)
+    return cbor2.dumps(obj, canonical=True)
+
+
+def decode(data: bytes) -> Optional[Envelope]:
+    """An Envelope, or None for anything that is not a well-formed one."""
+    try:
+        obj = cbor2.loads(data)
+    except Exception:
+        return None
+    if not isinstance(obj, dict) or not isinstance(obj.get(K_T), int) or isinstance(obj.get(K_T), bool):
+        return None
+
+    def _bytes(v):
+        return bytes(v) if isinstance(v, (bytes, bytearray)) else None
+
+    def _str(v):
+        return v if isinstance(v, str) else None
+
+    mid = _bytes(obj.get(K_ID))
+    ts = obj.get(K_TS)
+    return Envelope(
+        type=obj[K_T],
+        src=_bytes(obj.get(K_SRC)),
+        room=_str(obj.get(K_ROOM)),
+        body=obj.get(K_BODY),
+        nick=_str(obj.get(K_NICK)),
+        dst=_bytes(obj.get(K_DST)),
+        mid=mid if mid is not None else b"",
+        ts=ts if isinstance(ts, int) and not isinstance(ts, bool) else int(time.time() * 1000),
+    )
+
+
+def hello(src: bytes, nick: str, version: str) -> Envelope:
+    return Envelope(T_HELLO, src=src, nick=nick,
+                    body={B_HELLO_NAME: CLIENT_NAME, B_HELLO_VER: version, B_HELLO_CAPS: {}})
+
+
+def normalize_room(room: str) -> str:
+    return (room or "").strip().lower().lstrip("#")
+
+
+@dataclass
+class Welcome:
+    hub: str = "?"
+    version: str = "?"
+    caps: dict = field(default_factory=dict)
+    max_msg_body_bytes: int = DEFAULT_MAX_MSG_BODY_BYTES
+    max_nick_bytes: int = 32
+
+    @property
+    def direct_notice(self) -> bool:
+        return bool(self.caps.get(CAP_DIRECT_NOTICE))
+
+
+def parse_welcome(body: Any) -> Welcome:
+    w = Welcome()
+    if not isinstance(body, dict):
+        return w
+    if isinstance(body.get(B_WELCOME_HUB), str):
+        w.hub = body[B_WELCOME_HUB][:64]
+    if isinstance(body.get(B_WELCOME_VER), (str, int)):
+        w.version = str(body[B_WELCOME_VER])[:32]
+    if isinstance(body.get(B_WELCOME_CAPS), dict):
+        w.caps = body[B_WELCOME_CAPS]
+    limits = body.get(B_WELCOME_LIMITS)
+    if isinstance(limits, dict):
+        v = limits.get(L_MAX_MSG_BODY_BYTES)
+        if isinstance(v, int) and v > 0:
+            w.max_msg_body_bytes = v
+        v = limits.get(L_MAX_NICK_BYTES)
+        if isinstance(v, int) and v > 0:
+            w.max_nick_bytes = v
+    return w
+
+
+def member_hashes(body: Any) -> list:
+    """Member identity hashes carried by JOINED/PARTED (a list of bytes)."""
+    if not isinstance(body, list):
+        return []
+    return [bytes(x) for x in body if isinstance(x, (bytes, bytearray))]
+
+
+def mentions(text: str, nick: str) -> bool:
+    if not nick or not isinstance(text, str):
+        return False
+    return re.search(r"(?<![A-Za-z0-9_])@?" + re.escape(nick) + r"(?![A-Za-z0-9_])",
+                     text, re.IGNORECASE) is not None

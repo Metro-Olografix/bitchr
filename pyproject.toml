@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bitchr"
+dynamic = ["version"]
+description = "BitchR: a terminal client for Reticulum Relay Chat (RRC), a tribute to BitchX"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Stefano Chiccarelli" }]
+requires-python = ">=3.11"
+dependencies = [
+  "rns>=1.0",
+  "cbor2>=5",
+  "prompt_toolkit>=3.0.43",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyte>=0.8"]
+
+[project.scripts]
+bitchr = "bitchr.cli:main"
+
+[tool.setuptools]
+packages = ["bitchr", "bitchr.rrc", "bitchr.ui"]
+
+[tool.setuptools.dynamic]
+version = { attr = "bitchr.__version__" }

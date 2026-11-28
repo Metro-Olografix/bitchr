@@ -1,0 +1,112 @@
+"""How every kind of event looks on screen, in the BitchX tradition.
+
+Only the 16 standard ANSI colours are used, so it looks the same in
+Terminal.app, iTerm, the Linux console and over SSH. A line is a list of
+prompt_toolkit (style, text) fragments.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import List, Optional, Tuple
+
+from ..rrc.session import Event, short
+
+Line = List[Tuple[str, str]]
+
+# palette
+GRAY = "fg:ansigray"
+DARK = "fg:ansibrightblack"
+WHITE = "fg:ansiwhite bold"
+BLUE = "fg:ansiblue"
+BBLUE = "fg:ansibrightblue"
+CYAN = "fg:ansibrightcyan"
+GREEN = "fg:ansibrightgreen"
+YELLOW = "fg:ansibrightyellow"
+MAGENTA = "fg:ansibrightmagenta"
+RED = "fg:ansibrightred"
+HILITE = "bg:ansiyellow fg:ansiblack"
+
+STATUS_BAR = "bg:ansiblue fg:ansiwhite"
+INPUT = "fg:ansiwhite"
+SCREEN = "bg:ansiblack fg:ansigray"
+
+
+def stamp(ts: Optional[float] = None) -> Line:
+    t = time.strftime("%H:%M", time.localtime(ts if ts is not None else time.time()))
+    return [(GREEN, "["), (DARK, t), (GREEN, "]"), ("", " ")]
+
+
+def _text(text: str, nick: Optional[str], mention: bool) -> Line:
+    """Message text with @nick highlighted when it mentions us."""
+    if not mention or not nick:
+        return [(GRAY, text)]
+    out: Line = []
+    low, key, i = text.lower(), nick.lower(), 0
+    while True:
+        j = low.find(key, i)
+        if j < 0:
+            out.append((GRAY, text[i:]))
+            return out
+        start = j - 1 if j > 0 and text[j - 1] == "@" else j
+        out.append((GRAY, text[i:start]))
+        out.append((HILITE, text[start:j + len(nick)]))
+        i = j + len(nick)
+
+
+def format_event(ev: Event, my_nick: str) -> Optional[Line]:
+    k = ev.kind
+    s = stamp(ev.ts if k in ("msg", "action") else None)
+    if k == "status":
+        return s + [(CYAN, "-:- "), (GRAY, ev.text)]
+    if k == "welcome":
+        v = ev.extra.get("version", "?")
+        return s + [(CYAN, "-:- "), (GRAY, "Connesso all'hub "), (WHITE, ev.text),
+                    (DARK, f" (rrc {v}, max {ev.extra.get('max')} byte)")]
+    if k == "disconnected":
+        return s + [(RED, "-:- "), (GRAY, ev.text)]
+    if k == "joined_self":
+        return s + [(GREEN, "[*] "), (CYAN, ev.nick or my_nick), (DARK, f" [{short(ev.src)}]"),
+                    (GRAY, " has joined "), (WHITE, f"#{ev.room}")]
+    if k == "join":
+        return s + [(GREEN, "[*] "), (CYAN, ev.nick or "?"),
+                    (DARK, f" [{short(ev.src)}]" if ev.src else ""),
+                    (GRAY, " has joined "), (WHITE, f"#{ev.room}")]
+    if k in ("part", "part_self"):
+        return s + [(GREEN, "[*] "), (CYAN, ev.nick or "?"),
+                    (DARK, f" [{short(ev.src)}]" if ev.src else ""),
+                    (GRAY, " has left "), (WHITE, f"#{ev.room}")]
+    if k == "msg":
+        if ev.own:
+            return s + [(GREEN, "<"), (YELLOW, ev.nick or my_nick), (GREEN, ">"), ("", " "),
+                        (GRAY, ev.text)]
+        return s + [(BBLUE, "<"), (WHITE, ev.nick or "?"), (BBLUE, ">"), ("", " ")] + \
+            _text(ev.text, my_nick, ev.mention)
+    if k == "action":
+        return s + [(MAGENTA, "* "), (YELLOW if ev.own else WHITE, ev.nick or "?"), ("", " ")] + \
+            _text(ev.text, my_nick, ev.mention)
+    if k == "notice":
+        return s + [(MAGENTA, f"-{ev.nick}-"), ("", " "), (GRAY, ev.text)]
+    if k == "direct_notice":
+        return s + [(RED, f"-{ev.nick}-"), (DARK, " (privato) "), (GRAY, ev.text)]
+    if k == "hub_notice":
+        return s + [(CYAN, "-:- "), (MAGENTA, f"-{ev.nick}-"), ("", " "), (GRAY, ev.text)]
+    if k == "error":
+        return s + [(RED, "[!] "), (GRAY, ev.text)]
+    if k == "info":
+        return s + [(CYAN, "-:- "), (GRAY, ev.text)]
+    return None
+
+
+def users_block(room: str, people: dict, me_key: str) -> List[Line]:
+    """The BitchX [Users(#room:N)] block, four names per row."""
+    names = sorted({(v or k[:8]) for k, v in people.items()}, key=str.lower)
+    head = stamp() + [(CYAN, "-:- "), (BLUE, "["), (WHITE, "Users"), (BLUE, "("),
+                      (GRAY, f"#{room}:{len(names)}"), (BLUE, ")]")]
+    rows: List[Line] = [head]
+    for i in range(0, len(names), 4):
+        row: Line = [("", "  ")]
+        for n in names[i:i + 4]:
+            row += [(BLUE, "["), (CYAN, f" {n:<15.15}"), (BLUE, "]"), ("", " ")]
+        rows.append(row)
+    return rows
