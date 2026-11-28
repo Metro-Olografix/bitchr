@@ -145,8 +145,27 @@ class HubLink:
             if tries == 0 or (tries < JOIN_TRIES and now - sent > JOIN_RETRY):
                 self.send(p.Envelope(p.T_JOIN, room=room))
 
+    def _link_closed(self, link) -> None:
+        # Only the current link counts. An abandoned link is often noticed by RNS
+        # minutes later (its close packet lost in the air, or the hub restarted):
+        # before 1.0.1 that late callback marked the healthy link as closed, so
+        # BitchR opened another one and left the good one open on the hub, which
+        # then saw the same nick twice and every JOIN again (28 Nov 2026).
+        if link is self.link:
+            self._closed.set()
+
+    def _drop_link(self) -> None:
+        """Close the previous link before opening a new one, if it is still up."""
+        link, self.link = self.link, None
+        if link is not None and getattr(link, "status", None) == self.RNS.Link.ACTIVE:
+            try:
+                link.teardown()
+            except Exception:
+                pass
+
     def _connect_once(self) -> bool:
         RNS = self.RNS
+        self._drop_link()
         self._closed.clear()
         self.session.reset()
         hub = short(self.hub_hash)
@@ -171,7 +190,7 @@ class HubLink:
                                p.HUB_APP_NAME, *p.HUB_ASPECTS)
         established = threading.Event()
         link = RNS.Link(dest, established_callback=lambda l: established.set(),
-                        closed_callback=lambda l: self._closed.set())
+                        closed_callback=self._link_closed)
         link.set_packet_callback(self._on_packet)
         # only resources a RESOURCE_ENVELOPE announced, by size; checked by SHA-256 at the end
         link.set_resource_strategy(RNS.Link.ACCEPT_APP)

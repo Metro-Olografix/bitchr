@@ -14,7 +14,7 @@ from bitchr.rrc.session import Session
 HUB_ID = bytes.fromhex("554842f299483a0afc57deb4d992289a")
 
 
-def fake_rns(lose_welcomes=1, lose_joineds=1):
+def fake_rns(lose_welcomes=1, lose_joineds=1, late_close=0.0):
     stats = {"hello": 0, "join": 0, "links": 0}
 
     class Link:
@@ -23,8 +23,9 @@ def fake_rns(lose_welcomes=1, lose_joineds=1):
         def __init__(self, dest, established_callback, closed_callback):
             stats["links"] += 1
             self.status, self.rtt, self.mdu = Link.ACTIVE, 1.2, 383
-            self.cb = None
+            self.cb, self.closed_cb = None, closed_callback
             Link.current = self
+            Link.all.append(self)
             threading.Timer(0.05, lambda: established_callback(self)).start()
 
         def set_packet_callback(self, cb): self.cb = cb
@@ -32,13 +33,19 @@ def fake_rns(lose_welcomes=1, lose_joineds=1):
         def set_resource_callback(self, cb): pass
         def set_resource_concluded_callback(self, cb): pass
         def identify(self, ident): pass
-        def teardown(self): self.status = 0
+        def teardown(self):
+            if self.status == 0:
+                return
+            self.status = 0
+            # RNS often learns that an abandoned link is gone much later
+            threading.Timer(late_close, lambda: self.closed_cb(self)).start()
 
         def deliver(self, t, fields):
             obj = {0: 1, 1: t, 2: bytes([t]) + bytes(7), 3: 1, 4: HUB_ID, **fields}
             threading.Timer(0.05, lambda: self.cb(cbor2.dumps(obj), None)).start()
 
     Link.ACCEPT_APP = 1
+    Link.all = []
 
     class Packet:
         def __init__(self, link, data): self.link, self.env = link, cbor2.loads(data)
@@ -109,3 +116,42 @@ def test_duplicate_joined_answer_is_not_a_join_of_someone_else():
     for mid in (b"a" * 8, b"b" * 8):  # answers to the JOIN and to its repetition
         s.handle(p.decode(cbor2.dumps({0: 1, 1: p.T_JOINED, 2: mid, 3: 1, 5: "olografix"})))
     assert [e.kind for e in events] == ["joined_self"]
+
+
+def test_late_close_of_an_abandoned_link_does_not_drop_the_new_one(monkeypatch):
+    """The first link gets no WELCOME and is abandoned; RNS reports it closed only
+    after the second link is up and in the room. That must not cost a third link."""
+    monkeypatch.setattr(linkmod, "WATCH_TICK", 0.1)
+    monkeypatch.setattr(linkmod, "WELCOME_TIMEOUT", 0.5)
+    monkeypatch.setattr(linkmod, "BACKOFF", (0.1,))
+    rns, stats = fake_rns(lose_welcomes=1, lose_joineds=0, late_close=1.5)
+    events = []
+    me = types.SimpleNamespace(hash=bytes(16))
+    s = Session(me.hash, "neuro", events.append)
+    hl = HubLink(rns, me, bytes(16), s, events.append, rooms=lambda: ["olografix"])
+    hl.start()
+    t0 = time.time()
+    while "olografix" not in s.joined and time.time() - t0 < 10:
+        time.sleep(0.05)
+    assert "olografix" in s.joined and stats["links"] == 2
+    time.sleep(2.0)  # the first link's close callback fires in here
+    try:
+        assert stats["links"] == 2 and stats["hello"] == 2 and stats["join"] == 1
+        first, second = rns.Link.all
+        assert first.status == 0 and second.status == rns.Link.ACTIVE and hl.link is second
+        assert not [e for e in events if e.kind == "disconnected"]
+    finally:
+        hl.stop()
+
+
+def test_a_new_connection_closes_the_previous_link_if_still_up(monkeypatch):
+    rns, _ = fake_rns(lose_welcomes=0, lose_joineds=0)
+    me = types.SimpleNamespace(hash=bytes(16))
+    s = Session(me.hash, "neuro", lambda e: None)
+    hl = HubLink(rns, me, bytes(16), s, lambda e: None, rooms=lambda: [])
+    old = types.SimpleNamespace(status=rns.Link.ACTIVE)
+    old.teardown = lambda: setattr(old, "status", 0)
+    hl.link = old
+    assert hl._connect_once()
+    assert old.status == 0 and hl.link is rns.Link.all[-1]
+    hl.stop()

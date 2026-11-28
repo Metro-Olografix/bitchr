@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1 — 2026-11-28
+
+- Fixed: after a hub or rnsd restart BitchR could open two or three links in a
+  row and leave the healthy ones open, so the hub saw the same nick several
+  times and every JOIN again. The close notice of an abandoned link, which RNS
+  often delivers much later, was taken for the close of the current link. Now
+  only the current link's close counts, and a still-open previous link is
+  closed before a new one is opened.
+
 ## 1.0.0 — 2026-11-28 (M6: release)
 
 - README for people outside the project: screenshot, requirements, install,
