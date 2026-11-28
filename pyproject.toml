@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,9 +7,19 @@ name = "bitchr"
 dynamic = ["version"]
 description = "BitchR: a terminal client for Reticulum Relay Chat (RRC), a tribute to BitchX"
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Stefano Chiccarelli" }]
 requires-python = ">=3.11"
+keywords = ["reticulum", "rns", "rrc", "chat", "irc", "bitchx", "lora", "terminal"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console :: Curses",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Communications :: Chat",
+]
 dependencies = [
   "rns>=1.0",
   "cbor2>=5",

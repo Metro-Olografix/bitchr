@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0 — 2026-11-28 (M6: release)
+
+- README for people outside the project: screenshot, requirements, install,
+  configuration, keys and commands, LoRa, headless mode, compatibility with
+  rrcd and the MeshChatX hub, security, known limitations.
+- LICENSE file (MIT); package metadata (keywords, classifiers).
+- GitHub Actions: unit tests on Linux and macOS with Python 3.11-3.14, and a
+  package build (sdist + wheel); nothing is published to PyPI yet.
+- `tests/integration/ui_lab.py`: the screen in a pseudo-terminal against a real
+  hub, checked on Linux (Kali) and macOS.
+
 ## 0.5.0 — 2026-11-28 (M5: headless mode)
 
 - **`bitchr --headless`**: BitchR for programs. One JSON object per line on

@@ -1,49 +1,77 @@
 # BitchR
 
-A terminal client for **Reticulum Relay Chat** (RRC), with the look and feel of
-the old ircII client BitchX: black screen, 16 ANSI colours, two blue status bars
-and a command line. *BitchR* is a tribute to BitchX: the R stands for Reticulum.
+A terminal client for **[Reticulum Relay Chat](https://rrc.kc1awv.net/)** (RRC),
+the IRC-like live chat that runs over [Reticulum](https://reticulum.network/), with
+the look and feel of the old ircII client **BitchX**: black screen, 16 ANSI
+colours, two blue status bars, a command line and windows you switch with Alt+1…9.
 
-Status: **0.5.0 (M5)** — windows, full command set, config and themes, the radio's
-duty cycle in the status bar, and a headless mode for bots and bridges.
+*BitchR* is a tribute to BitchX. The R stands for Reticulum.
 
-## Run
+![BitchR at start, the hub window with the wide logo](docs/screenshot-hub.png)
 
-BitchR is only ever a client of a Reticulum shared instance that is already
-running (`rnsd`, MeshChatX...). It never opens a radio itself: without a shared
-instance it refuses to start.
+![A room in BitchR](docs/screenshot-room.png)
+
+- one window per room and per private chat, BitchX-style activity list, mentions,
+  Tab completion of nicks, scrollback;
+- the radio towards the hub in the status bar: hops, interface, airtime against
+  the 1% duty cycle of 868 MHz LoRa, time on the air of what you are typing;
+- built for LoRa: survives lost packets (HELLO and JOIN are repeated on the same
+  link), reconnects by itself, never repeats what you did not ask for;
+- a headless mode that speaks JSON lines, for bots and bridges;
+- only ever a **client** of a Reticulum shared instance: it never opens a radio.
+
+Status: **1.0.0**. In daily use on the Metro Olografix RRC hub, over LoRa, and as
+the engine of its Telegram bridge.
+
+## Requirements
+
+- Python 3.11 or newer, macOS or Linux, a terminal with 16 colours (any modern one).
+- A running Reticulum **shared instance** on the same machine: `rnsd`, or an app
+  that hosts one such as MeshChatX. BitchR attaches to it; without one it refuses
+  to start instead of opening the radios itself.
+- An RRC hub to talk to: [rrcd](https://github.com/kc1awv/rrcd) or the hub built
+  into MeshChatX.
+
+## Install
 
 ```
-python -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/bitchr --hub <rrc.hub destination hash> --room <room> [--nick <nick>]
+git clone <this repository> bitchr && cd bitchr
+python3 -m venv .venv && .venv/bin/pip install .
+.venv/bin/bitchr --hub <rrc.hub destination hash> --room <room> --nick <nick>
 ```
 
-The identity is created on first run in `~/.bitchr/identity` (mode 600); RNS's
-own log goes to `~/.bitchr/rns.log` so it never draws over the screen.
+Symlink `.venv/bin/bitchr` somewhere in your `PATH` to type just `bitchr`.
+
+On first run BitchR creates `~/.bitchr/identity` (mode 600) and a commented
+`~/.bitchr/config.toml`. Reticulum's own log goes to `~/.bitchr/rns.log`, so it
+never draws over the screen.
 
 ## Configuration
 
-`~/.bitchr/config.toml` is written, commented, on first run:
-
 ```toml
 [server]
-hub = "7039005a0c3de945a5e6be383cdc3c60"
+hub = "0123456789abcdef0123456789abcdef"   # rrc.hub destination hash
 nick = "NeURo"
-rooms = ["olografix", "romhack"]
-configdir = "~/.reticulum"
+rooms = ["olografix", "romhack"]           # joined at start and after every reconnect
+configdir = "~/.reticulum"                 # the shared instance's config directory
+identity = "~/.bitchr/identity"
 
 [ui]
-logo = "auto"            # auto, classic, wide, none, or a file with ANSI colours
+logo = "auto"      # auto (wide from 100 columns), classic, wide, none, or a file with ANSI colours
 theme = "~/.bitchr/theme.toml"
-bell = true
+bell = true        # on mentions and private messages
+
+[lora]
+max_airtime = 0    # 0 = measure and warn only; e.g. 0.9 = hold messages at 0.9% of the last hour
+interval = 10      # seconds between radio readings
 ```
 
-With that, `bitchr` alone is enough. Flags win over the file: `--hub`, `--nick`,
-`--room` (repeatable), `--configdir`, `--identity`, `--config`.
+With that file, `bitchr` alone is enough. Command-line flags win over the file:
+`--hub`, `--nick`, `--room` (repeatable), `--configdir`, `--identity`, `--config`.
 
 A theme file overrides any of `gray dark white blue bblue cyan green yellow
-magenta red hilite status_bar act_mention input prompt screen` with a
-prompt_toolkit style string:
+magenta red hilite status_bar act_mention air_warn air_bad input prompt screen`
+with a prompt_toolkit style string; a wrong value is reported by name at start:
 
 ```toml
 [colors]
@@ -51,40 +79,21 @@ status_bar = "bg:ansired fg:ansiwhite"
 hilite = "bg:ansimagenta fg:ansiblack"
 ```
 
-## LoRa
-
-When the hub is reached over a radio, BitchR reads that radio's statistics from
-the shared instance (no extra tool needed) and shows them:
-
-- `[Hub: RRC 1hop HeltecV3]` — hops and the interface used (`LAN` without radio);
-- `[Air 0.84%/1%]` — airtime over the last hour against the 1% legal limit on
-  868 MHz in Europe, yellow from two thirds, red at the limit;
-- `[Byte 27/350 ~0.3s]` — while you type: size and time on the air of the message.
-
-BitchR measures and warns, it does not stop you: a line in the hub window says
-when your radio goes over 1% of the last hour and when it is back under. If you
-want it to hold messages instead, set `[lora] max_airtime` (for example 0.9):
-messages then wait in a queue (`[coda n]`) and leave by themselves when the
-airtime drops; `/coda`, `/coda forza`, `/coda svuota`.
-
-```toml
-[lora]
-max_airtime = 0      # 0 = measure and warn only (default)
-interval = 10
-```
-
 ## Windows and keys
 
-Window 1 is the hub; each room and each private chat gets its own window.
-`[Act: 3,4]` in the status bar lists windows with news (a mention in yellow).
+Window 1 is the hub; every room and every private chat gets its own window.
+`[Act: 3,4]` in the status bar lists the windows with news, a mention in yellow.
 
 | Key | |
 |---|---|
-| Alt+1…9 | go to window n |
+| Alt+1…9 (or Esc, then the digit) | go to window n |
 | Ctrl-N / Ctrl-P, Alt+→ / Alt+← | next / previous window |
 | PageUp / PageDown | scroll back (`[-- MORE --]` while reading) |
 | Tab | complete a nick; again to cycle |
 | Ctrl-L | redraw · Ctrl-C, Ctrl-D quit |
+
+On a Mac terminal Option usually types special characters instead of acting as
+Alt: use Esc then the digit, or enable "Use Option as Meta key".
 
 ## Commands
 
@@ -92,23 +101,43 @@ Window 1 is the hub; each room and each private chat gets its own window.
 |---|---|
 | text | message to the room, or to the person in a private window |
 | `/join <room>` · `/part [room]` · `/close` | rooms and windows |
-| `/msg <nick> <text>` · `/query <nick>` | private messages (hub must support them: rrcd does) |
+| `/msg <nick> <text>` · `/query <nick>` | private messages (the hub must support them: rrcd does) |
 | `/me <action>` | action in the third person |
 | `/topic [text]` · `/who` · `/names` | the room |
 | `/kick` `/op` `/deop` `/voice` `/devoice` `/ban` `/invite <nick>` · `/mode <flags>` | moderation; the current room is added, or write `#room` first |
 | `/nick <new>` · `/window <n>` · `/ping` · `/clear` · `/help` · `/quit` | |
-| `/coda` · `/coda forza` · `/coda svuota` | messages held for the radio's duty cycle |
+| `/coda` · `/coda forza` · `/coda svuota` | messages held for the duty cycle (list, send now, drop) |
 | `/<anything else>` | sent to the hub as a command (`/list`, `/stats`, `/kline`...) |
 
-A private message needs the other person's full identity: BitchR learns it
-when they speak or join while you are connected (`/who` only gives a prefix).
+A private message needs the other person's full identity: BitchR learns it when
+they speak or join while you are connected (`/who` only gives a prefix).
+
+## LoRa
+
+When the hub is reached over a radio, BitchR reads that radio's statistics from
+the shared instance (the same calls `rnstatus` and `rnpath` use) and shows them:
+
+- `[Hub: RRC 1hop HeltecV3]`: hops and the interface towards the hub;
+- `[Air 0.84%/1%]`: airtime over the last hour against the 1% legal limit on
+  868 MHz in Europe, yellow from two thirds, red at the limit;
+- `[Byte 27/350 ~0.3s]`: while you type, the size against the hub's limit and the
+  time on the air of that message.
+
+It measures and warns, it does not stop you: a line in the hub window says when
+your radio goes over 1% of the last hour and when it is back under. With
+`[lora] max_airtime` set, messages wait in a queue (`[coda n]`) while the radio
+is at that value, and leave by themselves when it drops.
+
+Single packets on a Reticulum link are not retransmitted, and over LoRa one gets
+lost now and then: BitchR repeats HELLO on the same link if the WELCOME does not
+come, repeats a JOIN without answer, and after five quiet minutes checks the
+link with one PING.
 
 ## Headless mode (bots and bridges)
 
-`bitchr --headless` opens no screen: it writes one JSON object per line on
-stdout for every event and reads one JSON command per line on stdin. It uses the
-same config file and identity rules, so give a bot its own `--config` and
-`--identity`.
+`bitchr --headless` opens no screen: one JSON object per line on stdout for
+every event, one JSON command per line on stdin. Nothing else is ever written to
+stdout. Give a bot its own `--config` and `--identity`.
 
 ```
 $ bitchr --headless --config ~/.bitchr-bot/config.toml --identity ~/.bitchr-bot/identity
@@ -121,33 +150,58 @@ $ bitchr --headless --config ~/.bitchr-bot/config.toml --identity ~/.bitchr-bot/
 
 Events: `welcome joined parted join part msg action notice private hub who status
 disconnected error lag ok state`. Commands: `say action private join part who
-hub nick ping state quit`. The full list, with fields, is at the top of
-`bitchr/headless.py`. The process ends on `{"cmd":"quit"}` or when stdin closes.
+hub nick ping state quit`; an optional `ref` comes back in `ok` / `error`, and
+`ok` carries the id of the envelope it sent, so a bridge can tell its own
+messages apart. The full reference is at the top of `bitchr/headless.py`.
 
-## Design notes
+## Compatibility
 
-- Duplicates are recognised **only by envelope id**. A message that repeats the
-  text of an earlier one ("good morning" said twice) is always shown.
-- Your own messages appear at once; the hub's echo has the same id and is dropped.
-- Message size is checked locally against the limit the hub announces in WELCOME.
-- Text from the network is cleaned of control and invisible format characters
-  before it is drawn: nobody can send escape sequences to your terminal.
-- Large hub messages arrive as `RNS.Resource`; only announced ones are accepted
-  and only if their SHA-256 matches.
-- `bitchr/rrc/` (protocol and session) never imports the UI and is tested
-  without a network; `bitchr/rrc/link.py` is the only piece that talks to RNS.
+Tested against **rrcd 0.3.2** and the hub built into **MeshChatX 4.10**, side by
+side with MeshChatX as a client. Notes:
 
-## Tests
+- private messages use rrcd's direct NOTICE (capability 2); MeshChatX's hub and
+  client do not support them;
+- with rrcd, set `include_joined_member_list = true` if MeshChatX clients are in
+  the room: without the member list they do not show who joins and leaves;
+- the MeshChatX client drops any message whose sender and text match one in its
+  last 500 (so a repeated "good morning" never shows there); BitchR recognises
+  duplicates by envelope id only.
 
-`pytest` runs the unit tests. `tests/integration/` runs two headless clients
-against real hubs on a lab shared instance (see the docstring of
-`test_hubs.py`); `reconnect_lab.py` restarts the hubs under a connected client.
+## Security
 
-## Roadmap
+Everything that comes from the network (text, nicks, hub replies) is cleaned of
+control characters and invisible format characters (escape sequences, bidi
+overrides) before it reaches your terminal. Large hub messages arrive as
+`RNS.Resource` and are accepted only if a `RESOURCE_ENVELOPE` announced them and
+their SHA-256 matches.
 
-~~M2 protocol hardening~~ · ~~M3 windows and full command set~~ · ~~M4 LoRa data~~
-(airtime, lag, byte budget) · ~~M5 headless mode~~ · M6 release.
+## Known limitations
 
-## License
+- The interface speaks Italian (messages, help, status lines); commands and
+  configuration are in English.
+- No message history: RRC is a live chat by design, what was said while you
+  were away is gone.
+- One hub at a time.
 
-MIT. BitchX is its own project; BitchR shares no code or artwork with it.
+## Development
+
+`bitchr/rrc/` (protocol, session, radio) never imports the UI and is tested
+without a network; `bitchr/rrc/link.py` is the only module that talks to RNS.
+
+```
+.venv/bin/pip install -e ".[dev]" && .venv/bin/pytest
+```
+
+`tests/integration/` holds checks against real hubs on a lab shared instance
+(skipped unless configured, see the docstrings): two headless clients through
+rrcd and the MeshChatX hub, hub restarts under a connected client, the screen in
+a pseudo-terminal, and a two-hop topology over TCP.
+
+## Credits and license
+
+MIT, see [LICENSE](LICENSE). Written by Stefano Chiccarelli (NeURo) for the
+Metro Olografix Reticulum network.
+
+BitchX, by panasync and friends, was the ircII client of a generation of IRC
+users; BitchR borrows its spirit and its colours, not its code or its artwork.
+RRC is by kc1awv; Reticulum by Mark Qvist.
