@@ -15,7 +15,7 @@ HUB_ID = bytes.fromhex("554842f299483a0afc57deb4d992289a")
 
 
 def fake_rns(lose_welcomes=1, lose_joineds=1, late_close=0.0):
-    stats = {"hello": 0, "join": 0, "links": 0}
+    stats = {"hello": 0, "join": 0, "links": 0, "seq": []}
 
     class Link:
         ACTIVE = 2
@@ -42,7 +42,12 @@ def fake_rns(lose_welcomes=1, lose_joineds=1, late_close=0.0):
 
         def deliver(self, t, fields):
             obj = {0: 1, 1: t, 2: bytes([t]) + bytes(7), 3: 1, 4: HUB_ID, **fields}
-            threading.Timer(0.05, lambda: self.cb(cbor2.dumps(obj), None)).start()
+
+            def arrive():
+                if t == p.T_JOINED:
+                    stats["seq"].append(("joined", fields.get(5)))
+                self.cb(cbor2.dumps(obj), None)
+            threading.Timer(0.05, arrive).start()
 
     Link.ACCEPT_APP = 1
     Link.all = []
@@ -59,6 +64,7 @@ def fake_rns(lose_welcomes=1, lose_joineds=1, late_close=0.0):
                 self.link.deliver(p.T_NOTICE, {6: "Reticulum relay Chat"})
             elif t == p.T_JOIN:
                 stats["join"] += 1
+                stats["seq"].append(("join", self.env[5]))
                 if stats["join"] > lose_joineds:
                     self.link.deliver(p.T_JOINED, {5: self.env[5]})
 
@@ -155,3 +161,39 @@ def test_a_new_connection_closes_the_previous_link_if_still_up(monkeypatch):
     assert hl._connect_once()
     assert old.status == 0 and hl.link is rns.Link.all[-1]
     hl.stop()
+
+
+def test_joins_go_one_at_a_time(monkeypatch):
+    """Two rooms at start: the second JOIN waits for the first JOINED (LoRa is half
+    duplex, back-to-back JOINs collided with the hub's answers)."""
+    monkeypatch.setattr(linkmod, "WATCH_TICK", 0.1)
+    rns, stats = fake_rns(lose_welcomes=0, lose_joineds=0)
+    events = []
+    me = types.SimpleNamespace(hash=bytes(16))
+    s = Session(me.hash, "neuro", events.append)
+    hl = HubLink(rns, me, bytes(16), s, events.append, rooms=lambda: ["olografix", "romhack"])
+    hl.start()
+    t0 = time.time()
+    while not {"olografix", "romhack"} <= s.joined and time.time() - t0 < 10:
+        time.sleep(0.05)
+    hl.stop()
+    assert stats["seq"] == [("join", "olografix"), ("joined", "olografix"),
+                            ("join", "romhack"), ("joined", "romhack")]
+
+
+def test_a_room_that_never_answers_does_not_block_the_next(monkeypatch):
+    monkeypatch.setattr(linkmod, "WATCH_TICK", 0.05)
+    monkeypatch.setattr(linkmod, "JOIN_RETRY", 0.2)
+    rns, stats = fake_rns(lose_welcomes=0, lose_joineds=3)  # olografix: every JOINED lost
+    events = []
+    me = types.SimpleNamespace(hash=bytes(16))
+    s = Session(me.hash, "neuro", events.append)
+    hl = HubLink(rns, me, bytes(16), s, events.append, rooms=lambda: ["olografix", "romhack"])
+    hl.start()
+    t0 = time.time()
+    while "romhack" not in s.joined and time.time() - t0 < 10:
+        time.sleep(0.05)
+    hl.stop()
+    joins = [r for k, r in stats["seq"] if k == "join"]
+    assert joins == ["olografix"] * linkmod.JOIN_TRIES + ["romhack"]
+    assert "romhack" in s.joined and "olografix" not in s.joined

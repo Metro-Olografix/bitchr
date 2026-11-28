@@ -136,14 +136,25 @@ class HubLink:
                     self._closed.set()
 
     def _retry_joins(self) -> None:
+        # One JOIN in the air at a time. Each JOIN makes the hub answer with a
+        # burst (our JOINED plus the "has joined" notice to every member, some
+        # of them behind our own radio), and LoRa is half duplex: a second JOIN
+        # sent 0.4 s after the first collided with those answers, both were lost
+        # and repeated, and every repeat was one more "NeURo joined" in the
+        # room (28 Nov 2026, olografix + romhack). The next room waits for the
+        # JOINED of the previous one, or for its retries to run out.
         now = time.monotonic()
         for room in self.rooms():
             if room in self.session.joined:
                 self._join_sent.pop(room, None)
                 continue
             sent, tries = self._join_sent.get(room, (0.0, 0))
-            if tries == 0 or (tries < JOIN_TRIES and now - sent > JOIN_RETRY):
+            if tries and now - sent <= JOIN_RETRY:
+                return  # its answer may still come: wait
+            if tries < JOIN_TRIES:
                 self.send(p.Envelope(p.T_JOIN, room=room))
+                return
+            # this room gave up after JOIN_TRIES: go on with the next one
 
     def _link_closed(self, link) -> None:
         # Only the current link counts. An abandoned link is often noticed by RNS
@@ -224,7 +235,7 @@ class HubLink:
             return False
         self.connected.set()
         self._join_sent.clear()
-        self._retry_joins()  # first JOIN for every room; repeated by the watchdog
+        self._retry_joins()  # first JOIN; the watchdog sends the others one by one
         return True
 
     def _via(self) -> str:

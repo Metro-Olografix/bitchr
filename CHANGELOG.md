@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2 — 2026-11-28
+
+- Fixed: with two or more rooms in the configuration, every connection showed
+  "has joined" two or three times in the rooms. The JOINs left 0.4 s apart and,
+  over half-duplex LoRa, collided with the hub's answers, so they were lost and
+  repeated. Now one JOIN is in the air at a time: the next room waits for the
+  previous JOINED, or for its retries to run out.
+
 ## 1.0.1 — 2026-11-28
 
 - Fixed: after a hub or rnsd restart BitchR could open two or three links in a
