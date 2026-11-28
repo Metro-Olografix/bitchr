@@ -7,9 +7,12 @@ colours, two blue status bars, a command line and windows you switch with Alt+1â
 
 *BitchR* is a tribute to BitchX. The R stands for Reticulum.
 
-![BitchR at start, the hub window with the wide logo](docs/screenshot-hub.png)
+![BitchR at start: the hub window with the wide logo](docs/screenshot-hub.png)
 
-![A room in BitchR](docs/screenshot-room.png)
+![The #olografix room in BitchR](docs/screenshot-room.png)
+
+*Screenshots from a lab hub on the same machine, hence `0hop LAN`; over a
+radio the status bar shows hops, interface and airtime, see [LoRa](#lora).*
 
 - one window per room and per private chat, BitchX-style activity list, mentions,
   Tab completion of nicks, scrollback;
@@ -20,7 +23,7 @@ colours, two blue status bars, a command line and windows you switch with Alt+1â
 - a headless mode that speaks JSON lines, for bots and bridges;
 - only ever a **client** of a Reticulum shared instance: it never opens a radio.
 
-Status: **1.0.0**. In daily use on the Metro Olografix RRC hub, over LoRa, and as
+Status: **1.0.1**. In daily use on the Metro Olografix RRC hub, over LoRa, and as
 the engine of its Telegram bridge.
 
 ## Requirements

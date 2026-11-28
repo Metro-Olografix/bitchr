@@ -2,6 +2,8 @@
 
     python ui_lab.py <reticulum configdir> <hub identity file> <out prefix> [cols rows]
 
+BITCHR_UI_ROOM=<room> uses that room instead of a random one (README screenshots).
+
 Starts `bitchr` in a pty (pyte renders the screen), a `bitchr --headless` peer
 in the same room, exchanges a few lines, switches windows, and writes
 <out>.txt (plain screen) and <out>.html (coloured). Exits non-zero if the
@@ -28,7 +30,7 @@ COLS = int(sys.argv[4]) if len(sys.argv) > 4 else 120
 ROWS = int(sys.argv[5]) if len(sys.argv) > 5 else 34
 BIN = os.path.join(os.path.dirname(sys.executable), "bitchr")
 HUB = RNS.Destination.hash(RNS.Identity.from_file(HUB_ID), "rrc", "hub").hex()
-ROOM = "ui-" + os.urandom(2).hex()
+ROOM = os.environ.get("BITCHR_UI_ROOM") or "ui-" + os.urandom(2).hex()  # a fixed name for README screenshots
 home = tempfile.mkdtemp()
 
 peer = subprocess.Popen([BIN, "--headless", "--hub", HUB, "--room", ROOM, "--nick", "bob",
