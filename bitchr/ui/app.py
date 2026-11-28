@@ -27,7 +27,7 @@ from prompt_toolkit.styles import Style
 
 from .. import __version__
 from ..rrc import protocol as p
-from ..rrc.radio import airtime_seconds
+from ..rrc.radio import LEGAL_LIMIT, airtime_seconds
 from ..rrc.session import Event, Session
 from . import theme
 from .logo import load_logo
@@ -281,11 +281,10 @@ class BitchRApp:
         r = self.radio.state if self.radio is not None else None
         if r is None or not r.fresh or not r.radio or r.airtime_long is None:
             return []
-        limit = self.radio.max_airtime
         style = ""
-        if limit and r.airtime_long >= limit:
+        if r.airtime_long >= LEGAL_LIMIT:
             style = theme.AIR_BAD
-        elif limit and r.airtime_long >= limit * 0.66:
+        elif r.airtime_long >= LEGAL_LIMIT * 0.66:
             style = theme.AIR_WARN
         return [(style, f"[Air {r.airtime_long:.2f}%/1%]"), ("", " ")]
 

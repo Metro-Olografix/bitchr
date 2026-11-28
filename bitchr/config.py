@@ -38,9 +38,10 @@ TEMPLATE = """\
 # bell = true
 
 [lora]
-# Hold room messages while our radio's airtime over the last hour is at this
-# percentage (EU 868 MHz: legal limit 1%); 0 disables the queue.
-# max_airtime = 0.9
+# Airtime is always measured and shown against the legal 1% (EU 868 MHz).
+# Optional: hold room messages while our radio's airtime over the last hour is
+# at this percentage. 0 (default) = never hold, only measure and warn.
+# max_airtime = 0
 # seconds between readings of the radio statistics
 # interval = 10
 """
@@ -56,7 +57,7 @@ class Config:
     logo: str = "auto"
     theme: Optional[str] = None
     bell: bool = True
-    max_airtime: float = 0.9
+    max_airtime: float = 0.0  # 0 = measure and warn, never hold messages
     radio_interval: float = 10.0
 
 

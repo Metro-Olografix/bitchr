@@ -82,9 +82,19 @@ def main(argv=None) -> None:
     link = HubLink(RNS, identity, a.hub_hash, session, ui.post, rooms=ui.rooms)
     ui.link = link
     from .rrc.radio import RadioMonitor
+    from .rrc.session import Event
+
+    def on_limit(over, st):
+        name = st.short_name or st.interface
+        ui.post(Event("status", text=(
+            f"radio {name} oltre l'1% di airtime nell'ultima ora ({st.airtime_long:.2f}%): "
+            "BitchR continua a trasmettere, valuta tu se aspettare" if over else
+            f"radio {name} rientrata sotto l'1% di airtime ({st.airtime_long:.2f}%)")))
+
     radio = RadioMonitor(RNS.Reticulum.get_instance(), a.hub_hash, max_airtime=a.cfg.max_airtime,
                          interval=a.cfg.radio_interval,
-                         on_change=lambda: ui.app.invalidate() if ui.app.is_running else None)
+                         on_change=lambda: ui.app.invalidate() if ui.app.is_running else None,
+                         on_limit=on_limit)
     ui.radio = radio
     link.start()
     radio.start()

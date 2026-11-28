@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1 — 2026-11-28
+
+- **Measure, do not stop.** The duty-cycle queue is now off by default
+  (`[lora] max_airtime = 0`): BitchR keeps measuring and showing the airtime,
+  and says in the hub window when our radio goes over 1% of the last hour and
+  when it comes back under (once each way, with 0.1 points of hysteresis).
+  `[Air]` is coloured against the legal 1% whatever the queue setting. Set
+  `max_airtime` to hold messages as in 0.4.0.
+
 ## 0.4.0 — 2026-11-28 (M4: LoRa in the status bar)
 
 - **The radio towards the hub**, read from the shared instance over its RPC

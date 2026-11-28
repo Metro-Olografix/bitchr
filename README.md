@@ -4,8 +4,8 @@ A terminal client for **Reticulum Relay Chat** (RRC), with the look and feel of
 the old ircII client BitchX: black screen, 16 ANSI colours, two blue status bars
 and a command line. *BitchR* is a tribute to BitchX: the R stands for Reticulum.
 
-Status: **0.4.0 (M4)** — windows, full command set, config and themes; the radio
-towards the hub and its duty cycle in the status bar, with a queue at the limit.
+Status: **0.4.1 (M4)** — windows, full command set, config and themes; the radio
+towards the hub and its duty cycle in the status bar.
 
 ## Run
 
@@ -61,13 +61,15 @@ the shared instance (no extra tool needed) and shows them:
   868 MHz in Europe, yellow from two thirds, red at the limit;
 - `[Byte 27/350 ~0.3s]` — while you type: size and time on the air of the message.
 
-At `[lora] max_airtime` (default 0.9%) messages wait in a queue (`[coda n]`) and
-leave by themselves when the airtime drops; `/coda`, `/coda forza`,
-`/coda svuota`. Set `max_airtime = 0` to turn the queue off.
+BitchR measures and warns, it does not stop you: a line in the hub window says
+when your radio goes over 1% of the last hour and when it is back under. If you
+want it to hold messages instead, set `[lora] max_airtime` (for example 0.9):
+messages then wait in a queue (`[coda n]`) and leave by themselves when the
+airtime drops; `/coda`, `/coda forza`, `/coda svuota`.
 
 ```toml
 [lora]
-max_airtime = 0.9
+max_airtime = 0      # 0 = measure and warn only (default)
 interval = 10
 ```
 

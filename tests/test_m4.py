@@ -95,7 +95,7 @@ def test_monitor_thread_reads_and_survives_errors():
     time.sleep(0.2)
     m.stop()
     assert not m.blocking()  # a dead RPC never blocks the chat
-    m2 = RadioMonitor(FakeReticulum(airtime_long=0.95), HUB, interval=0.05)
+    m2 = RadioMonitor(FakeReticulum(airtime_long=0.95), HUB, max_airtime=0.9, interval=0.05)
     m2.start()
     time.sleep(0.2)
     m2.stop()
@@ -147,7 +147,7 @@ def test_messages_wait_at_the_limit_and_leave_when_it_drops():
     assert app.link.sent == [] and len(app.outbox) == 2
     assert "[coda] ngiorno" in text_of(app.lines[-2])
     assert (theme.ACT_MENTION, "[coda 2]") in app._status2()
-    assert (theme.AIR_BAD, "[Air 0.95%/1%]") in app._status2()
+    assert (theme.AIR_WARN, "[Air 0.95%/1%]") in app._status2()  # colours follow the legal 1%
     app.flush_outbox()
     assert app.link.sent == []  # still at the limit
     app.radio.update(RadioState(radio=True, airtime_long=0.6, ts=time.monotonic()))
@@ -181,3 +181,27 @@ def test_lora_config(tmp_path):
     f.write_text("[lora]\ninterval = 1\n")
     with pytest.raises(ValueError):
         conf.load(str(f))
+
+
+def test_default_is_measure_only():
+    assert conf.Config().max_airtime == 0.0
+    m = RadioMonitor(FakeReticulum(), HUB)
+    m.update(RadioState(radio=True, airtime_long=1.5, ts=time.monotonic()))
+    assert not m.blocking()
+
+
+def test_legal_limit_warning_once_each_way():
+    calls = []
+    m = RadioMonitor(FakeReticulum(), HUB, on_limit=lambda over, st: calls.append((over, st.airtime_long)))
+    for air in (0.5, 1.2, 1.3, 0.95, 0.85, 1.0):
+        m.update(RadioState(radio=True, airtime_long=air, ts=time.monotonic()))
+    assert calls == [(True, 1.2), (False, 0.85), (True, 1.0)]
+    assert not m.blocking()  # warned, never held
+
+
+def test_over_the_limit_is_red_and_messages_still_leave():
+    app = make(1.2)
+    app.radio.max_airtime = 0.0  # the default
+    assert (theme.AIR_BAD, "[Air 1.20%/1%]") in app._status2()
+    app.handle_input("ngiorno")
+    assert [e.body for e in app.link.sent] == ["ngiorno"] and not app.outbox

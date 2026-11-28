@@ -5,10 +5,12 @@ and rnpath use: the name of the next-hop interface towards the hub, and that
 interface's statistics. An RNode reports airtime over a short (~15 s) and a
 long (~1 h) window, in percent.
 
-On 868 MHz the legal duty cycle is 1% of the time per hour (EU, g1 sub-band),
-so BitchR holds room messages in a queue while the long-window airtime is at
-`max_airtime` and lets them out again below `max_airtime - RESUME_GAP`. That is
-our own transmitter: the hub's echo to everyone else is the hub's budget.
+On 868 MHz the legal duty cycle is 1% of the time per hour (EU, g1 sub-band).
+BitchR always measures it and says when our radio goes over (and back under)
+LEGAL_LIMIT. Holding messages is optional: with `max_airtime` > 0 room messages
+wait in a queue while the long-window airtime is at that value and leave again
+below `max_airtime - RESUME_GAP`. That is our own transmitter: the hub's echo to
+everyone else is the hub's budget.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+LEGAL_LIMIT = 1.0  # percent of the last hour (EU 868 MHz, g1 sub-band)
 RESUME_GAP = 0.1  # percent points of hysteresis
 STALE = 60.0  # seconds: older readings are not trusted (and do not block)
 
@@ -83,15 +86,18 @@ def read_state(reticulum, hub_hash: bytes) -> RadioState:
 
 
 class RadioMonitor:
-    def __init__(self, reticulum, hub_hash: bytes, max_airtime: float = 0.9,
-                 interval: float = 10.0, on_change: Optional[Callable[[], None]] = None) -> None:
+    def __init__(self, reticulum, hub_hash: bytes, max_airtime: float = 0.0,
+                 interval: float = 10.0, on_change: Optional[Callable[[], None]] = None,
+                 on_limit: Optional[Callable[[bool, RadioState], None]] = None) -> None:
         self.reticulum = reticulum
         self.hub_hash = bytes(hub_hash)
         self.max_airtime = max_airtime  # percent; 0 disables the queue
         self.interval = interval
         self.on_change = on_change
+        self.on_limit = on_limit  # called with (over, state) when crossing LEGAL_LIMIT
         self.state = RadioState()
         self.throttled = False
+        self.over_legal = False
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
@@ -113,6 +119,13 @@ class RadioMonitor:
     def update(self, st: RadioState) -> None:
         self.state = st
         self.throttled = self.decide(st, self.throttled)
+        if st.radio and st.airtime_long is not None and st.fresh:
+            # same hysteresis as the queue, so a reading hovering at 1% warns once
+            over = st.airtime_long >= (LEGAL_LIMIT - RESUME_GAP if self.over_legal else LEGAL_LIMIT)
+            if over != self.over_legal:
+                self.over_legal = over
+                if self.on_limit is not None:
+                    self.on_limit(over, st)
         if self.on_change is not None:
             self.on_change()
 
