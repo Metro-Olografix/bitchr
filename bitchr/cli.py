@@ -19,6 +19,8 @@ def _args(argv=None):
     ap.add_argument("--configdir", default=None, help="Reticulum config directory of the shared instance")
     ap.add_argument("--identity", default=None, help="BitchR identity file, created on first run")
     ap.add_argument("--config", default=conf.CONFIG_PATH, help=f"config file (default {conf.CONFIG_PATH})")
+    ap.add_argument("--headless", action="store_true",
+                    help="no screen: JSON events on stdout, JSON commands on stdin (see bitchr/headless.py)")
     ap.add_argument("--version", action="version", version=f"bitchr {__version__}")
     a = ap.parse_args(argv)
     try:
@@ -47,7 +49,7 @@ def main(argv=None) -> None:
     os.makedirs(conf.HOME, mode=0o700, exist_ok=True)
     rns_log = open(os.path.join(conf.HOME, "rns.log"), "a", buffering=1, encoding="utf-8")
 
-    if a.cfg.theme:
+    if a.cfg.theme and not a.headless:
         from .ui import theme
         try:
             theme.load_theme(conf.expand(a.cfg.theme))
@@ -72,6 +74,9 @@ def main(argv=None) -> None:
         raise SystemExit(2) from None
 
     identity = load_identity(RNS, a.identity)
+    if a.headless:
+        _run_headless(RNS, a, identity)
+        return
     ui = None
     session = Session(identity.hash, a.nick, lambda ev: ui.post(ev))
     try:
@@ -100,6 +105,38 @@ def main(argv=None) -> None:
     radio.start()
     try:
         ui.run()
+    finally:
+        radio.stop()
+        link.stop()
+
+
+def _run_headless(RNS, a, identity) -> None:
+    from .headless import Headless
+    from .rrc import protocol as p
+    from .rrc.link import HubLink
+    from .rrc.radio import RadioMonitor
+    from .rrc.session import Event, Session
+
+    hl = None
+    session = Session(identity.hash, a.nick, lambda ev: hl.on_event(ev))
+    hl = Headless(session, [p.normalize_room(r) for r in a.rooms])
+    link = HubLink(RNS, identity, a.hub_hash, session, hl.on_event, rooms=hl.rooms)
+    hl.link = link
+
+    def on_limit(over, st):
+        name = st.short_name or st.interface
+        hl.on_event(Event("status", text=(f"radio {name} oltre l'1% di airtime nell'ultima ora ({st.airtime_long:.2f}%)"
+                                          if over else f"radio {name} rientrata sotto l'1% ({st.airtime_long:.2f}%)")))
+
+    radio = RadioMonitor(RNS.Reticulum.get_instance(), a.hub_hash, max_airtime=0.0,
+                         interval=a.cfg.radio_interval, on_limit=on_limit)
+    hl.radio = radio
+    link.start()
+    radio.start()
+    try:
+        hl.run()
+    except KeyboardInterrupt:
+        pass
     finally:
         radio.stop()
         link.stop()

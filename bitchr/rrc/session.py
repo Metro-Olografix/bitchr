@@ -261,7 +261,8 @@ class Session:
                         room=p.normalize_room(env.room or "") or None,
                         nick=self.name_for(env.src, env.nick), src=env.src, text=text,
                         ts=env.ts / 1000.0, own=own,
-                        mention=not own and p.mentions(text, self.nick)))
+                        mention=not own and p.mentions(text, self.nick),
+                        extra={"id": env.mid.hex()}))
 
     def _notice(self, env: p.Envelope) -> None:
         raw = env.body if isinstance(env.body, str) else str(env.body)
@@ -269,7 +270,7 @@ class Session:
         if env.dst is not None:
             self.learn(env.src, env.nick)
             self.emit(Event("direct_notice", nick=self.name_for(env.src, env.nick), src=env.src,
-                            text=text, mention=True))
+                            text=text, mention=True, extra={"id": env.mid.hex()}))
             return
         from_hub = env.src is None or env.src == self.hub_src
         if from_hub:
@@ -288,7 +289,8 @@ class Session:
             self._emit_hub_lines(raw, env.room)  # /stats and friends come with newlines
             return
         self.emit(Event("notice", room=p.normalize_room(env.room or "") or None,
-                        nick=self.name_for(env.src, env.nick), src=env.src, text=text))
+                        nick=self.name_for(env.src, env.nick), src=env.src, text=text,
+                        extra={"id": env.mid.hex()}))
 
     def _pong(self, env: p.Envelope) -> None:
         # PONG carries its own id; the oldest outstanding ping is the one answered

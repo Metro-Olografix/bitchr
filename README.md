@@ -4,8 +4,8 @@ A terminal client for **Reticulum Relay Chat** (RRC), with the look and feel of
 the old ircII client BitchX: black screen, 16 ANSI colours, two blue status bars
 and a command line. *BitchR* is a tribute to BitchX: the R stands for Reticulum.
 
-Status: **0.4.1 (M4)** — windows, full command set, config and themes; the radio
-towards the hub and its duty cycle in the status bar.
+Status: **0.5.0 (M5)** — windows, full command set, config and themes, the radio's
+duty cycle in the status bar, and a headless mode for bots and bridges.
 
 ## Run
 
@@ -103,6 +103,27 @@ Window 1 is the hub; each room and each private chat gets its own window.
 A private message needs the other person's full identity: BitchR learns it
 when they speak or join while you are connected (`/who` only gives a prefix).
 
+## Headless mode (bots and bridges)
+
+`bitchr --headless` opens no screen: it writes one JSON object per line on
+stdout for every event and reads one JSON command per line on stdin. It uses the
+same config file and identity rules, so give a bot its own `--config` and
+`--identity`.
+
+```
+$ bitchr --headless --config ~/.bitchr-bot/config.toml --identity ~/.bitchr-bot/identity
+{"event":"welcome","hub":"RRC","version":"0.3.2","max_bytes":350,"private":true,"ts":1795849401.2}
+{"event":"joined","room":"olografix","ts":1795849403.8}
+{"event":"msg","room":"olografix","nick":"bob","src":"bb17…","text":"ngiorno","id":"6f1c…","mention":false,"ts":…}
+{"cmd":"say","room":"olografix","text":"[tg] Stefano: ciao","ref":1}
+{"event":"ok","cmd":"say","ref":1,"id":"a90e…","ts":…}
+```
+
+Events: `welcome joined parted join part msg action notice private hub who status
+disconnected error lag ok state`. Commands: `say action private join part who
+hub nick ping state quit`. The full list, with fields, is at the top of
+`bitchr/headless.py`. The process ends on `{"cmd":"quit"}` or when stdin closes.
+
 ## Design notes
 
 - Duplicates are recognised **only by envelope id**. A message that repeats the
@@ -125,7 +146,7 @@ against real hubs on a lab shared instance (see the docstring of
 ## Roadmap
 
 ~~M2 protocol hardening~~ · ~~M3 windows and full command set~~ · ~~M4 LoRa data~~
-(airtime, lag, byte budget) · M5 headless mode · M6 release.
+(airtime, lag, byte budget) · ~~M5 headless mode~~ · M6 release.
 
 ## License
 

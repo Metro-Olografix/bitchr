@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 — 2026-11-28 (M5: headless mode)
+
+- **`bitchr --headless`**: BitchR for programs. One JSON object per line on
+  stdout for every event (welcome, joined, join, part, msg, action, notice,
+  private, hub, who, status, disconnected, error, lag, ok, state) and one per
+  line on stdin for every command (say, action, private, join, part, who, hub,
+  nick, ping, state, quit); an optional `ref` comes back in `ok` / `error`.
+  Nothing else ever reaches stdout. Same config file, identity, reconnection,
+  re-HELLO/JOIN and duplicate rules as the screen version: repeated text is
+  delivered, our own echo is not.
+- Messages carry their envelope `id`; `ok` answers a send with the id of the
+  envelope it sent, so a bridge can tell its own messages apart.
+- `tests/integration/headless_lab.py`: two headless processes through rrcd and
+  the MeshChatX hub.
+
 ## 0.4.1 — 2026-11-28
 
 - **Measure, do not stop.** The duty-cycle queue is now off by default
