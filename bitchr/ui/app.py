@@ -90,8 +90,9 @@ class BitchRApp:
     def _on_event(self, ev: Event) -> None:
         if ev.kind == "lag":
             self.lag = ev.extra.get("seconds")
-            self._add(theme.format_event(Event("info", text=f"lag fino all'hub: {self.lag:.2f} s"),
-                                         self.session.nick))
+            if not ev.extra.get("quiet"):
+                self._add(theme.format_event(Event("info", text=f"lag fino all'hub: {self.lag:.2f} s"),
+                                             self.session.nick))
         elif ev.kind == "who":
             for line in theme.users_block(ev.room or self.room, ev.extra.get("people", {}),
                                           self.session.key(self.session.my_hash)):

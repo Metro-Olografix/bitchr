@@ -4,7 +4,8 @@ A terminal client for **Reticulum Relay Chat** (RRC), with the look and feel of
 the old ircII client BitchX: black screen, 16 ANSI colours, two blue status bars
 and a command line. *BitchR* is a tribute to BitchX: the R stands for Reticulum.
 
-Status: **0.1.0, prototype (M1)** — one room, messages, actions, hub commands.
+Status: **0.2.0 (M2)** — one room, messages, actions, hub commands; protocol
+hardened and tested against rrcd and the MeshChatX hub.
 
 ## Run
 
@@ -39,8 +40,18 @@ Ctrl-C or Ctrl-D quits, Ctrl-L redraws.
   text of an earlier one ("good morning" said twice) is always shown.
 - Your own messages appear at once; the hub's echo has the same id and is dropped.
 - Message size is checked locally against the limit the hub announces in WELCOME.
+- Text from the network is cleaned of control and invisible format characters
+  before it is drawn: nobody can send escape sequences to your terminal.
+- Large hub messages arrive as `RNS.Resource`; only announced ones are accepted
+  and only if their SHA-256 matches.
 - `bitchr/rrc/` (protocol and session) never imports the UI and is tested
   without a network; `bitchr/rrc/link.py` is the only piece that talks to RNS.
+
+## Tests
+
+`pytest` runs the unit tests. `tests/integration/` runs two headless clients
+against real hubs on a lab shared instance (see the docstring of
+`test_hubs.py`); `reconnect_lab.py` restarts the hubs under a connected client.
 
 ## Roadmap
 

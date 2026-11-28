@@ -9,15 +9,20 @@ a "good morning" said twice never arrives; BitchR must not do that.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional, Set
 
 from . import protocol as p
 
 SEEN_IDS_MAX = 4096
+RESOURCE_MAX_BYTES = 64 * 1024  # a MOTD or a long notice, not a file transfer
+RESOURCE_TTL = 60.0
+RESOURCE_PENDING_MAX = 8
+RATE_MARGIN = 0.8  # stay under the hub's own limit: an ERROR costs a packet too
 WHO_RE = re.compile(r"^members in (?P<room>\S+): (?P<list>.*)$")
 WHO_ITEM_RE = re.compile(r"(?P<nick>[^,()]+?) \((?P<hash>[0-9a-f]{6,32})\)")
 
@@ -55,6 +60,9 @@ class Session:
         self._seen: "OrderedDict[bytes, None]" = OrderedDict()
         self._sent: "OrderedDict[bytes, None]" = OrderedDict()
         self._ping_sent: Dict[bytes, float] = {}
+        self._offers: "OrderedDict[bytes, p.ResourceOffer]" = OrderedDict()
+        self._sent_ts: deque = deque()
+        self.last_rx = time.monotonic()
 
     # ── bookkeeping ──────────────────────────────────────────────────────
 
@@ -81,17 +89,72 @@ class Session:
 
     # ── outgoing ─────────────────────────────────────────────────────────
 
-    def outgoing(self, env: p.Envelope) -> p.Envelope:
+    def outgoing(self, env: p.Envelope, quiet: bool = False) -> p.Envelope:
         env.src = self.my_hash
         if env.type in (p.T_MSG, p.T_ACTION, p.T_NOTICE, p.T_HELLO):
             env.nick = self.nick
         self._remember(self._sent, env.mid)
         self._remember(self._seen, env.mid)
         if env.type == p.T_PING:
-            self._ping_sent[env.mid] = time.monotonic()
+            self._ping_sent[env.mid] = (time.monotonic(), quiet)
         if env.type == p.T_PART and env.room:
             self.parting.add(env.room)
         return env
+
+    def allow_send(self, env: p.Envelope, now: Optional[float] = None) -> bool:
+        """Client-side rate limit for room content, under the hub's announced limit."""
+        if env.type not in (p.T_MSG, p.T_ACTION, p.T_NOTICE):
+            return True
+        now = time.monotonic() if now is None else now
+        while self._sent_ts and now - self._sent_ts[0] > 60.0:
+            self._sent_ts.popleft()
+        limit = max(1, int((self.welcome.rate_per_minute if self.welcome else 240) * RATE_MARGIN))
+        if len(self._sent_ts) >= limit:
+            return False
+        self._sent_ts.append(now)
+        return True
+
+    def direct_notice(self, dst: bytes, text: str) -> p.Envelope:
+        """A private NOTICE to one user (rrcd extension, needs CAP_DIRECT_NOTICE)."""
+        if not (self.welcome and self.welcome.direct_notice):
+            raise ValueError("l'hub non supporta i messaggi privati")
+        return p.Envelope(p.T_NOTICE, body=text, dst=bytes(dst))
+
+    # ── large payloads (RESOURCE_ENVELOPE, then an RNS.Resource) ─────────
+
+    def _prune_offers(self) -> None:
+        now = time.monotonic()
+        for rid in [r for r, o in self._offers.items() if now - o.ts > RESOURCE_TTL]:
+            self._offers.pop(rid)
+        while len(self._offers) > RESOURCE_PENDING_MAX:
+            self._offers.popitem(last=False)
+
+    def accept_resource(self, size: int) -> bool:
+        """Called on a resource advertisement: only announced sizes get in."""
+        self._prune_offers()
+        return any(o.size == size for o in self._offers.values())
+
+    def resource_complete(self, data: bytes) -> None:
+        self._prune_offers()
+        digest = hashlib.sha256(data).digest()
+        offer = next((o for o in self._offers.values() if o.size == len(data) and o.sha256 == digest), None)
+        if offer is None:
+            self.emit(Event("error", text="contenuto ricevuto senza annuncio o corrotto: scartato"))
+            return
+        self._offers.pop(offer.rid)
+        if offer.kind not in ("motd", "notice"):
+            return  # blobs: nothing to show yet
+        try:
+            text = data.decode(offer.encoding or "utf-8")
+        except (LookupError, UnicodeDecodeError):
+            text = data.decode("utf-8", "replace")
+        self._emit_hub_lines(text, offer.room)
+
+    def _emit_hub_lines(self, text: str, room: Optional[str]) -> None:
+        for line in p.clean(text, newlines=True).split("\n"):
+            if line.strip():
+                self.emit(Event("hub_notice", room=p.normalize_room(room or "") or None,
+                                nick=self.welcome.hub if self.welcome else "hub", text=line))
 
     def max_body(self) -> int:
         return self.welcome.max_msg_body_bytes if self.welcome else p.DEFAULT_MAX_MSG_BODY_BYTES
@@ -99,6 +162,8 @@ class Session:
     # ── incoming ─────────────────────────────────────────────────────────
 
     def handle(self, env: p.Envelope) -> None:
+        self.last_rx = time.monotonic()
+        env.nick = p.clean_nick(env.nick) if env.nick else None
         if env.mid:
             if env.mid in self._seen and env.type in (p.T_MSG, p.T_ACTION, p.T_NOTICE):
                 return  # our own echo, or a redelivery: same id
@@ -107,9 +172,17 @@ class Session:
             p.T_WELCOME: self._welcome, p.T_JOINED: self._joined, p.T_PARTED: self._parted,
             p.T_MSG: self._msg, p.T_ACTION: self._msg, p.T_NOTICE: self._notice,
             p.T_PONG: self._pong, p.T_ERROR: self._error, p.T_PING: lambda e: None,
+            p.T_RESOURCE_ENVELOPE: self._resource_envelope,
         }.get(env.type)
         if handler is not None:
             handler(env)
+
+    def _resource_envelope(self, env: p.Envelope) -> None:
+        offer = p.parse_resource_envelope(env)
+        if offer is None or offer.size > RESOURCE_MAX_BYTES:
+            return
+        self._offers[offer.rid] = offer
+        self._prune_offers()
 
     def _welcome(self, env: p.Envelope) -> None:
         self.welcome = p.parse_welcome(env.body)
@@ -163,7 +236,7 @@ class Session:
             if room in self.members:
                 self.members[room][self.key(env.src)] = env.nick
         own = env.src == self.my_hash
-        text = env.body if isinstance(env.body, str) else ""
+        text = p.clean(env.body)
         self.emit(Event("action" if env.type == p.T_ACTION else "msg",
                         room=p.normalize_room(env.room or "") or None,
                         nick=self.name_for(env.src, env.nick), src=env.src, text=text,
@@ -171,7 +244,8 @@ class Session:
                         mention=not own and p.mentions(text, self.nick)))
 
     def _notice(self, env: p.Envelope) -> None:
-        text = env.body if isinstance(env.body, str) else str(env.body)
+        raw = env.body if isinstance(env.body, str) else str(env.body)
+        text = p.clean(raw)
         if env.dst is not None:
             self.emit(Event("direct_notice", nick=self.name_for(env.src, env.nick), src=env.src,
                             text=text, mention=True))
@@ -190,8 +264,7 @@ class Session:
                     self.members[room][self.key(self.my_hash)] = self.nick
                 self.emit(Event("who", room=room, extra={"people": people}))
                 return
-            self.emit(Event("hub_notice", room=p.normalize_room(env.room or "") or None,
-                            nick=self.welcome.hub if self.welcome else "hub", text=text))
+            self._emit_hub_lines(raw, env.room)  # /stats and friends come with newlines
             return
         self.emit(Event("notice", room=p.normalize_room(env.room or "") or None,
                         nick=self.name_for(env.src, env.nick), src=env.src, text=text))
@@ -200,10 +273,10 @@ class Session:
         # PONG carries its own id; the oldest outstanding ping is the one answered
         if not self._ping_sent:
             return
-        mid, sent = next(iter(self._ping_sent.items()))
+        mid, (sent, quiet) = next(iter(self._ping_sent.items()))
         self._ping_sent.pop(mid)
-        self.emit(Event("lag", extra={"seconds": time.monotonic() - sent}))
+        self.emit(Event("lag", extra={"seconds": time.monotonic() - sent, "quiet": quiet}))
 
     def _error(self, env: p.Envelope) -> None:
         self.emit(Event("error", room=p.normalize_room(env.room or "") or None,
-                        text=env.body if isinstance(env.body, str) else str(env.body)))
+                        text=p.clean(env.body if isinstance(env.body, str) else str(env.body))))

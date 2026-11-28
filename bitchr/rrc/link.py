@@ -19,6 +19,12 @@ PATH_TIMEOUT = 30.0
 LINK_TIMEOUT = 30.0
 WELCOME_TIMEOUT = 30.0
 BACKOFF = (5, 10, 20, 40, 60)
+# A hub that dies without closing the link is only noticed by RNS after its
+# keepalive gives up (minutes). After IDLE_PING seconds with nothing from the
+# hub BitchR sends one PING; no answer within PING_TIMEOUT tears the link down
+# and the reconnect loop takes over. One small packet per quiet period.
+IDLE_PING = 300.0
+PING_TIMEOUT = 60.0
 
 
 def load_identity(RNS, path: str):
@@ -47,6 +53,7 @@ class HubLink:
         self.link = None
         self.hops: Optional[int] = None
         self.connected = threading.Event()
+        self.idle_ping = IDLE_PING
         self._stop = threading.Event()
         self._closed = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -87,7 +94,7 @@ class HubLink:
                 return
             if ok:
                 attempt = 0
-                self._closed.wait()  # until the link goes down
+                self._watch()  # until the link goes down
                 self.connected.clear()
                 if self._stop.is_set():
                     return
@@ -96,6 +103,26 @@ class HubLink:
             attempt += 1
             self._status(f"nuovo tentativo tra {delay} s")
             self._stop.wait(delay)
+
+    def _watch(self) -> None:
+        ping_at = None
+        while not self._closed.wait(5.0):
+            if self._stop.is_set():
+                return
+            idle = time.monotonic() - self.session.last_rx
+            if ping_at is None and self.idle_ping and idle > self.idle_ping:
+                if self.send(p.Envelope(p.T_PING), quiet=True):
+                    ping_at = time.monotonic()
+            elif ping_at is not None:
+                if self.session.last_rx > ping_at:
+                    ping_at = None  # the hub answered (PONG or anything else)
+                elif time.monotonic() - ping_at > PING_TIMEOUT:
+                    self._status("l'hub non risponde al PING: chiudo il link")
+                    try:
+                        self.link.teardown()
+                    except Exception:
+                        pass
+                    self._closed.set()
 
     def _connect_once(self) -> bool:
         RNS = self.RNS
@@ -125,7 +152,9 @@ class HubLink:
         link = RNS.Link(dest, established_callback=lambda l: established.set(),
                         closed_callback=lambda l: self._closed.set())
         link.set_packet_callback(self._on_packet)
-        link.set_resource_strategy(RNS.Link.ACCEPT_ALL)
+        # only resources a RESOURCE_ENVELOPE announced, by size; checked by SHA-256 at the end
+        link.set_resource_strategy(RNS.Link.ACCEPT_APP)
+        link.set_resource_callback(lambda adv: self.session.accept_resource(adv.get_data_size()))
         link.set_resource_concluded_callback(self._on_resource)
         self.link = link
         t0 = time.time()
@@ -160,12 +189,15 @@ class HubLink:
 
     # ── traffic ──────────────────────────────────────────────────────────
 
-    def send(self, env: p.Envelope) -> bool:
+    def send(self, env: p.Envelope, quiet: bool = False) -> bool:
         link = self.link
         if link is None or getattr(link, "status", None) != self.RNS.Link.ACTIVE:
             self.emit(Event("error", text="non connesso all'hub"))
             return False
-        data = p.encode(self.session.outgoing(env))
+        if not self.session.allow_send(env):
+            self.emit(Event("error", text="troppi messaggi in un minuto: aspetta un momento"))
+            return False
+        data = p.encode(self.session.outgoing(env, quiet=quiet))
         mdu = getattr(link, "mdu", None) or getattr(self.RNS.Link, "MDU", 0)
         if mdu and len(data) > mdu:
             self.emit(Event("error", text=f"messaggio troppo grande per il link ({len(data)} > {mdu} byte)"))
@@ -174,26 +206,17 @@ class HubLink:
         return True
 
     def _on_packet(self, data: bytes, _packet) -> None:
-        env = p.decode(data)
-        if env is not None:
+        for env in p.decode_stream(data):
             self.session.handle(env)
 
     def _on_resource(self, resource) -> None:
+        if getattr(resource, "status", None) != self.RNS.Resource.COMPLETE:
+            return
         try:
             data = resource.data.read()
         except Exception:
             return
-        env = p.decode(data)
-        if env is not None:
-            self.session.handle(env)
-        elif isinstance(data, (bytes, bytearray)):
-            # a large NOTICE / MOTD body sent raw after a RESOURCE_ENVELOPE
-            try:
-                text = bytes(data).decode("utf-8")
-            except UnicodeDecodeError:
-                return
-            self.emit(Event("hub_notice", nick=self.session.welcome.hub if self.session.welcome else "hub",
-                            text=text))
+        self.session.resource_complete(bytes(data))
 
 
 def _version() -> str:

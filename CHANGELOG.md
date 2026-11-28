@@ -1,0 +1,29 @@
+# Changelog
+
+## 0.2.0 — 2026-11-28 (M2: protocol hardening)
+
+- **Hostile input never reaches the terminal.** Text and nicks from the hub or
+  other users lose control characters (ESC sequences, BEL, backspace) and
+  invisible format characters (bidi overrides, zero-width spaces; the emoji
+  joiner is kept); text is capped at 4000 characters and nicks at 32.
+- Several envelopes in one packet are all handled; an envelope with another
+  protocol version is ignored instead of guessed at.
+- **Large payloads over `RNS.Resource`** (rrcd sends a long MOTD this way): only
+  resources announced by a `RESOURCE_ENVELOPE` are accepted (by size, at the
+  advertisement), and they are kept only if their SHA-256 matches; at most 8
+  offers, 60 s each, 64 KiB. Multi-line hub notices (`/stats`) are split into
+  one line each.
+- Client-side rate limit at 80% of the hub's announced messages per minute.
+- Link watchdog: after 5 minutes with nothing from the hub BitchR sends one
+  PING (silent: it only updates the lag); no answer in 60 s closes the link and
+  the reconnect loop takes over.
+- `Session.direct_notice()` for private notices (rrcd capability 2); the UI
+  command comes in M3.
+- Integration tests against real hubs (`tests/integration/`): rrcd 0.3.2 and
+  the MeshChatX 4.10 hub on an isolated shared instance, plus a reconnect check
+  (clean stop, `kill -9`, frozen process).
+
+## 0.1.0 — 2026-11-28 (M1: prototype)
+
+- BitchX-style terminal UI, one room, messages, actions, `/who`, `/ping`,
+  hub commands; classic and wide ANSI logo.

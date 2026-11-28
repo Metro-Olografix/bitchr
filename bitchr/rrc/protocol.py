@@ -6,9 +6,11 @@ Nothing here imports RNS, so the encoding rules are tested without a network.
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -46,7 +48,7 @@ L_MAX_ROOMS_PER_SESSION, L_RATE_LIMIT_MSGS_PER_MINUTE = 3, 4
 CAP_RESOURCE_ENVELOPE, CAP_ACTION, CAP_DIRECT_NOTICE = 0, 1, 2
 
 # resource envelope body
-B_RES_ID, B_RES_KIND, B_RES_SIZE, B_RES_SHA256 = 0, 1, 2, 3
+B_RES_ID, B_RES_KIND, B_RES_SIZE, B_RES_SHA256, B_RES_ENCODING = 0, 1, 2, 3, 4
 
 DEFAULT_MAX_MSG_BODY_BYTES = 350
 CLIENT_NAME = "bitchr"
@@ -89,8 +91,30 @@ def decode(data: bytes) -> Optional[Envelope]:
         obj = cbor2.loads(data)
     except Exception:
         return None
+    return _from_obj(obj)
+
+
+def decode_stream(data: bytes) -> list:
+    """Every well-formed envelope in a packet (a hub may concatenate several)."""
+    out = []
+    fp = io.BytesIO(data)
+    dec = cbor2.CBORDecoder(fp)
+    while fp.tell() < len(data):
+        try:
+            obj = dec.decode()
+        except Exception:
+            break
+        env = _from_obj(obj)
+        if env is not None:
+            out.append(env)
+    return out
+
+
+def _from_obj(obj) -> Optional[Envelope]:
     if not isinstance(obj, dict) or not isinstance(obj.get(K_T), int) or isinstance(obj.get(K_T), bool):
         return None
+    if K_V in obj and obj[K_V] != RRC_VERSION:
+        return None  # a future protocol version: do not guess its meaning
 
     def _bytes(v):
         return bytes(v) if isinstance(v, (bytes, bytearray)) else None
@@ -112,6 +136,36 @@ def decode(data: bytes) -> Optional[Envelope]:
     )
 
 
+# Everything a hub or another user sends is shown in our terminal. Control
+# characters (ESC sequences, BEL, backspace) and invisible format characters
+# (bidi overrides that reorder text, zero-width spaces) must never reach it.
+_KEEP_FORMAT = {"\u200d"}  # zero-width joiner: needed by emoji sequences
+TEXT_LIMIT = 4000
+
+
+def clean(text, newlines: bool = False, limit: int = TEXT_LIMIT) -> str:
+    if not isinstance(text, str):
+        return ""
+    out = []
+    for ch in text[: limit * 2]:
+        if ch == "\n" and newlines:
+            out.append(ch)
+        elif ch in "\t\r\n":
+            out.append(" ")
+        elif unicodedata.category(ch) in ("Cc", "Cs") or (
+                unicodedata.category(ch) == "Cf" and ch not in _KEEP_FORMAT):
+            continue
+        else:
+            out.append(ch)
+    s = "".join(out)
+    return s if len(s) <= limit else s[: limit - 1] + "…"
+
+
+def clean_nick(nick) -> Optional[str]:
+    n = " ".join(clean(nick, limit=64).split())
+    return n[:32] or None
+
+
 def hello(src: bytes, nick: str, version: str) -> Envelope:
     return Envelope(T_HELLO, src=src, nick=nick,
                     body={B_HELLO_NAME: CLIENT_NAME, B_HELLO_VER: version, B_HELLO_CAPS: {}})
@@ -128,6 +182,7 @@ class Welcome:
     caps: dict = field(default_factory=dict)
     max_msg_body_bytes: int = DEFAULT_MAX_MSG_BODY_BYTES
     max_nick_bytes: int = 32
+    rate_per_minute: int = 240
 
     @property
     def direct_notice(self) -> bool:
@@ -152,7 +207,35 @@ def parse_welcome(body: Any) -> Welcome:
         v = limits.get(L_MAX_NICK_BYTES)
         if isinstance(v, int) and v > 0:
             w.max_nick_bytes = v
+        v = limits.get(L_RATE_LIMIT_MSGS_PER_MINUTE)
+        if isinstance(v, int) and v > 0:
+            w.rate_per_minute = v
+    w.hub = clean_nick(w.hub) or "?"
+    w.version = clean(w.version, limit=32) or "?"
     return w
+
+
+@dataclass
+class ResourceOffer:
+    rid: bytes
+    kind: str
+    size: int
+    sha256: bytes
+    encoding: str
+    room: Optional[str]
+    ts: float = field(default_factory=time.monotonic)
+
+
+def parse_resource_envelope(env: "Envelope") -> Optional[ResourceOffer]:
+    b = env.body
+    if not isinstance(b, dict):
+        return None
+    rid, kind, size, sha = b.get(B_RES_ID), b.get(B_RES_KIND), b.get(B_RES_SIZE), b.get(B_RES_SHA256)
+    if not (isinstance(rid, (bytes, bytearray)) and isinstance(kind, str) and isinstance(size, int)
+            and not isinstance(size, bool) and size > 0 and isinstance(sha, (bytes, bytearray)) and len(sha) == 32):
+        return None
+    enc = b.get(B_RES_ENCODING) if isinstance(b.get(B_RES_ENCODING), str) else "utf-8"
+    return ResourceOffer(bytes(rid), kind, size, bytes(sha), enc, env.room)
 
 
 def member_hashes(body: Any) -> list:
