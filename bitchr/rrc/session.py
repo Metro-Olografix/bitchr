@@ -57,6 +57,9 @@ class Session:
         # room -> {hash prefix (12 hex) -> nick or None}
         self.members: Dict[str, Dict[str, Optional[str]]] = {}
         self.nicks: Dict[str, str] = {}  # hash prefix -> last nick seen
+        # nick (lower case) -> full identity hash, for private notices; /who
+        # gives only a 12-hex prefix, so only people seen speaking or joining
+        self.peers: Dict[str, bytes] = {}
         self._seen: "OrderedDict[bytes, None]" = OrderedDict()
         self._sent: "OrderedDict[bytes, None]" = OrderedDict()
         self._ping_sent: Dict[bytes, float] = {}
@@ -69,6 +72,21 @@ class Session:
     @staticmethod
     def key(h: Optional[bytes]) -> str:
         return h.hex()[:12] if isinstance(h, (bytes, bytearray)) else "?"
+
+    def learn(self, h: Optional[bytes], nick: Optional[str]) -> None:
+        if isinstance(h, (bytes, bytearray)) and len(h) == 16 and nick and bytes(h) != self.my_hash:
+            self.peers[nick.lower()] = bytes(h)
+            self.nicks[self.key(h)] = nick
+
+    def resolve(self, who: str) -> Optional[bytes]:
+        """Full identity hash for a nick, or for 32 hex characters given as is."""
+        w = who.strip()
+        if len(w) == 32:
+            try:
+                return bytes.fromhex(w)
+            except ValueError:
+                pass
+        return self.peers.get(w.lower())
 
     def name_for(self, h: Optional[bytes], nick: Optional[str] = None) -> str:
         if nick:
@@ -201,7 +219,7 @@ class Session:
             return
         if env.nick and hashes:
             for h in hashes:
-                self.nicks[self.key(h)] = env.nick
+                self.learn(h, env.nick)
         targets = hashes or [None]
         for h in targets:
             name = env.nick or self.name_for(h)
@@ -231,7 +249,7 @@ class Session:
 
     def _msg(self, env: p.Envelope) -> None:
         if env.nick and env.src:
-            self.nicks[self.key(env.src)] = env.nick
+            self.learn(env.src, env.nick)
             room = p.normalize_room(env.room or "")
             if room in self.members:
                 self.members[room][self.key(env.src)] = env.nick
@@ -247,6 +265,7 @@ class Session:
         raw = env.body if isinstance(env.body, str) else str(env.body)
         text = p.clean(raw)
         if env.dst is not None:
+            self.learn(env.src, env.nick)
             self.emit(Event("direct_notice", nick=self.name_for(env.src, env.nick), src=env.src,
                             text=text, mention=True))
             return

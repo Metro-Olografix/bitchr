@@ -77,7 +77,7 @@ def make_app():
     from bitchr.ui.app import BitchRApp
     s = Session(ME, "neuro", lambda e: None)
     s.welcome = p.Welcome(hub="RRC", max_msg_body_bytes=20)
-    app = BitchRApp(s, "olografix")
+    app = BitchRApp(s, ["olografix"])
     app.link = FakeLink()
     return app
 
@@ -86,7 +86,7 @@ def test_input_message_action_and_hub_command():
     app = make_app()
     app.handle_input("ciao a tutti")
     app.handle_input("/me saluta")
-    app.handle_input("/topic olografix nuovo topic")
+    app.handle_input("/topic nuovo topic")
     app.handle_input("/who")
     sent = app.link.sent
     assert (sent[0].type, sent[0].body, sent[0].room) == (p.T_MSG, "ciao a tutti", "olografix")

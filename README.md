@@ -4,8 +4,8 @@ A terminal client for **Reticulum Relay Chat** (RRC), with the look and feel of
 the old ircII client BitchX: black screen, 16 ANSI colours, two blue status bars
 and a command line. *BitchR* is a tribute to BitchX: the R stands for Reticulum.
 
-Status: **0.2.0 (M2)** — one room, messages, actions, hub commands; protocol
-hardened and tested against rrcd and the MeshChatX hub.
+Status: **0.3.0 (M3)** — windows for the hub, rooms and private chats; full command
+set; config file, themes and logos from files.
 
 ## Run
 
@@ -21,18 +21,64 @@ python -m venv .venv && .venv/bin/pip install -e .
 The identity is created on first run in `~/.bitchr/identity` (mode 600); RNS's
 own log goes to `~/.bitchr/rns.log` so it never draws over the screen.
 
+## Configuration
+
+`~/.bitchr/config.toml` is written, commented, on first run:
+
+```toml
+[server]
+hub = "7039005a0c3de945a5e6be383cdc3c60"
+nick = "NeURo"
+rooms = ["olografix", "romhack"]
+configdir = "~/.reticulum"
+
+[ui]
+logo = "auto"            # auto, classic, wide, none, or a file with ANSI colours
+theme = "~/.bitchr/theme.toml"
+bell = true
+```
+
+With that, `bitchr` alone is enough. Flags win over the file: `--hub`, `--nick`,
+`--room` (repeatable), `--configdir`, `--identity`, `--config`.
+
+A theme file overrides any of `gray dark white blue bblue cyan green yellow
+magenta red hilite status_bar act_mention input prompt screen` with a
+prompt_toolkit style string:
+
+```toml
+[colors]
+status_bar = "bg:ansired fg:ansiwhite"
+hilite = "bg:ansimagenta fg:ansiblack"
+```
+
+## Windows and keys
+
+Window 1 is the hub; each room and each private chat gets its own window.
+`[Act: 3,4]` in the status bar lists windows with news (a mention in yellow).
+
+| Key | |
+|---|---|
+| Alt+1…9 | go to window n |
+| Ctrl-N / Ctrl-P, Alt+→ / Alt+← | next / previous window |
+| PageUp / PageDown | scroll back (`[-- MORE --]` while reading) |
+| Tab | complete a nick; again to cycle |
+| Ctrl-L | redraw · Ctrl-C, Ctrl-D quit |
+
 ## Commands
 
 | Command | |
 |---|---|
-| text | message to the room |
+| text | message to the room, or to the person in a private window |
+| `/join <room>` · `/part [room]` · `/close` | rooms and windows |
+| `/msg <nick> <text>` · `/query <nick>` | private messages (hub must support them: rrcd does) |
 | `/me <action>` | action in the third person |
-| `/who` | who is in the room |
-| `/ping` | lag to the hub (PING/PONG) |
-| `/clear`, `/help`, `/quit` | |
-| `/<anything else>` | sent to the hub as a command (`/topic`, `/list`, `/stats`, `/mode`...) |
+| `/topic [text]` · `/who` · `/names` | the room |
+| `/kick` `/op` `/deop` `/voice` `/devoice` `/ban` `/invite <nick>` · `/mode <flags>` | moderation; the current room is added, or write `#room` first |
+| `/nick <new>` · `/window <n>` · `/ping` · `/clear` · `/help` · `/quit` | |
+| `/<anything else>` | sent to the hub as a command (`/list`, `/stats`, `/kline`...) |
 
-Ctrl-C or Ctrl-D quits, Ctrl-L redraws.
+A private message needs the other person's full identity: BitchR learns it
+when they speak or join while you are connected (`/who` only gives a prefix).
 
 ## Design notes
 
@@ -55,7 +101,7 @@ against real hubs on a lab shared instance (see the docstring of
 
 ## Roadmap
 
-M2 protocol hardening · M3 windows and full command set · M4 LoRa data
+~~M2 protocol hardening~~ · ~~M3 windows and full command set~~ · M4 LoRa data
 (airtime, lag, byte budget) · M5 headless mode · M6 release.
 
 ## License

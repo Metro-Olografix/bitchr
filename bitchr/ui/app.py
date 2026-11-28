@@ -1,4 +1,8 @@
-"""The full-screen BitchX-style interface: scrollback, two blue status bars, input line.
+"""The full-screen BitchX-style interface: windows, two blue status bars, input line.
+
+Window 1 is the hub (status); every room and every private chat gets its own
+window. Alt+1..9 (or Ctrl-N / Ctrl-P) switch, PageUp/PageDown scroll back, Tab
+completes nicks.
 
 RNS calls back from its own threads; every event is handed to the UI loop with
 call_soon_threadsafe, so screen state is only ever touched from one thread.
@@ -25,42 +29,51 @@ from .. import __version__
 from ..rrc import protocol as p
 from ..rrc.session import Event, Session
 from . import theme
-from .logo import logo_lines
-
-SCROLLBACK = 2000
+from .logo import load_logo
+from .windows import ChatWindow
 
 HELP = [
-    "/me <azione>     azione in terza persona",
-    "/who             chi c'è nella stanza",
-    "/ping            misura il lag fino all'hub",
-    "/clear           pulisce lo schermo",
-    "/quit            esce",
-    "/<comando> ...   qualsiasi altro comando va all'hub (/topic, /list, /stats...)",
+    "testo                  messaggio nella finestra corrente (stanza o privato)",
+    "/join <stanza>         entra in una stanza, apre la sua finestra",
+    "/part [stanza]         esce dalla stanza (default: quella corrente)",
+    "/msg <nick> <testo>    messaggio privato (se l'hub lo supporta)",
+    "/query <nick>          apre una finestra di chat privata",
+    "/close                 chiude la finestra (esce se è una stanza)",
+    "/me <azione>           azione in terza persona",
+    "/topic [testo]         mostra o cambia il topic della stanza",
+    "/who, /names           chi c'è nella stanza",
+    "/kick /op /deop /voice /devoice /ban /invite <nick>   moderazione",
+    "/mode <flag>           modi della stanza (+m +i +k +p +t +n)",
+    "/nick <nuovo>          cambia nick",
+    "/window <n>            va alla finestra n (anche Alt+1…9, Ctrl-N, Ctrl-P)",
+    "/ping, /clear, /quit   lag, pulisce lo schermo, esce",
+    "/<altro> ...           qualsiasi altro comando va all'hub (/list, /stats...)",
+    "PageUp/PageDown scorrono, Tab completa i nick, Ctrl-L ridisegna",
 ]
+ROOM_COMMANDS = {"kick", "op", "deop", "voice", "devoice", "ban", "invite", "mode",
+                 "register", "unregister", "topic"}
+ACTIVITY = {"msg", "action", "notice", "direct_notice"}
 
 
 class BitchRApp:
-    def __init__(self, session: Session, room: str) -> None:
+    def __init__(self, session: Session, rooms: List[str], logo: str = "auto", bell: bool = True) -> None:
         self.session = session
-        self.room = room
         self.link = None  # HubLink, set by the caller before run()
-        self.lines: List[theme.Line] = []
+        self.bell = bell
         self.lag: Optional[float] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._pending: List[Event] = []
+        self._focus_on_join: Optional[str] = None
+        self._tab: Optional[dict] = None
+
+        self.windows: List[ChatWindow] = [ChatWindow("status", "status")]
+        for line in load_logo(logo, shutil.get_terminal_size((80, 24)).columns):
+            self.windows[0].lines.append(line)
+        for room in rooms:
+            self._room_window(p.normalize_room(room))
+        self.current = 1 if len(self.windows) > 1 else 0
 
         self.input = Buffer(multiline=False, accept_handler=self._accept)
-        kb = KeyBindings()
-
-        @kb.add("c-c")
-        @kb.add("c-d")
-        def _quit(event):
-            event.app.exit()
-
-        @kb.add("c-l")
-        def _redraw(event):
-            event.app.renderer.clear()
-
         screen = Window(
             content=FormattedTextControl(self._screen_text, focusable=False,
                                          get_cursor_position=self._bottom),
@@ -68,15 +81,89 @@ class BitchRApp:
         bar1 = Window(FormattedTextControl(self._status1), height=1, style=theme.STATUS_BAR)
         bar2 = Window(FormattedTextControl(self._status2), height=1, style=theme.STATUS_BAR)
         prompt = Window(BufferControl(self.input, input_processors=[
-            BeforeInput(lambda: [("fg:ansibrightcyan", f"[#{self.room}] ")])]),
+            BeforeInput(lambda: [(theme.PROMPT, f"[{self.win.label}] ")])]),
             height=1, style=theme.INPUT)
         self.app = Application(
             layout=Layout(HSplit([screen, bar1, bar2, prompt]), focused_element=prompt),
-            key_bindings=kb, full_screen=True, mouse_support=False,
+            key_bindings=self._keys(), full_screen=True, mouse_support=False,
             style=Style.from_dict({}), refresh_interval=1.0)
 
-        for line in logo_lines(shutil.get_terminal_size((80, 24)).columns):
-            self.lines.append(line)
+    # ── windows ──────────────────────────────────────────────────────────
+
+    @property
+    def win(self) -> ChatWindow:
+        return self.windows[self.current]
+
+    @property
+    def lines(self):  # the current window's scrollback
+        return self.win.lines
+
+    def rooms(self) -> List[str]:
+        """Rooms to (re)join after every WELCOME: one per open room window."""
+        return [w.name for w in self.windows if w.kind == "room"]
+
+    def _find(self, kind: str, name: Optional[str] = None, peer: Optional[bytes] = None) -> Optional[int]:
+        for i, w in enumerate(self.windows):
+            if w.kind == kind and (name is None or w.name == name) and (peer is None or w.peer == peer):
+                return i
+        return None
+
+    def _room_window(self, room: str) -> int:
+        i = self._find("room", room)
+        if i is None:
+            self.windows.append(ChatWindow("room", room))
+            i = len(self.windows) - 1
+        return i
+
+    def _query_window(self, nick: str, peer: bytes) -> int:
+        i = self._find("query", peer=peer)
+        if i is None:
+            self.windows.append(ChatWindow("query", nick, peer=peer))
+            i = len(self.windows) - 1
+        else:
+            self.windows[i].name = nick  # follow nick changes
+        return i
+
+    def focus(self, i: int) -> None:
+        if 0 <= i < len(self.windows):
+            self.current = i
+            self.win.unread = 0
+            self.win.mention = False
+            self._tab = None
+
+    def close(self, i: int) -> None:
+        if i <= 0 or i >= len(self.windows):
+            return
+        self.windows.pop(i)
+        if self.current >= i:
+            self.current = max(0, self.current - 1)
+        self.focus(self.current)
+
+    def _to(self, i: int, line: Optional[theme.Line], activity: bool = False, mention: bool = False) -> None:
+        if line is None:
+            return
+        w = self.windows[i]
+        w.add(line)
+        if i != self.current and activity:
+            w.unread += 1
+            w.mention = w.mention or mention
+        if mention and self.bell and (i != self.current or w.kind == "query"):
+            self._ring()
+
+    def _here(self, line: Optional[theme.Line]) -> None:
+        self._to(self.current, line)
+
+    def _system(self, line: Optional[theme.Line]) -> None:
+        """Hub-wide messages: the status window, and the current one too."""
+        self._to(0, line)
+        if self.current != 0:
+            self._to(self.current, line)
+
+    def _ring(self) -> None:
+        try:
+            self.app.output.bell()
+        except Exception:
+            pass
 
     # ── events from other threads ────────────────────────────────────────
 
@@ -88,116 +175,328 @@ class BitchRApp:
             loop.call_soon_threadsafe(self._on_event, ev)
 
     def _on_event(self, ev: Event) -> None:
-        if ev.kind == "lag":
+        nick = self.session.nick
+        k = ev.kind
+        if k == "lag":
             self.lag = ev.extra.get("seconds")
             if not ev.extra.get("quiet"):
-                self._add(theme.format_event(Event("info", text=f"lag fino all'hub: {self.lag:.2f} s"),
-                                             self.session.nick))
-        elif ev.kind == "who":
-            for line in theme.users_block(ev.room or self.room, ev.extra.get("people", {}),
-                                          self.session.key(self.session.my_hash)):
-                self._add(line)
-        else:
-            self._add(theme.format_event(ev, self.session.nick))
-            if ev.kind == "joined_self" and ev.room == self.room and self.link is not None:
+                self._here(theme.format_event(Event("info", text=f"lag fino all'hub: {self.lag:.2f} s"), nick))
+        elif k == "who":
+            i = self._find("room", ev.room) if ev.room else None
+            for line in theme.users_block(ev.room or self.win.name, ev.extra.get("people", {}), ""):
+                self._to(self.current if i is None else i, line)
+        elif k == "joined_self":
+            i = self._room_window(ev.room)
+            self._to(i, theme.format_event(ev, nick))
+            if self._focus_on_join == ev.room:
+                self._focus_on_join = None
+                self.focus(i)
+            if self.link is not None:
                 # with include_joined_member_list off the hub sends no names: ask once
-                self.link.send(p.Envelope(p.T_MSG, room=self.room, body=f"/who {self.room}"))
+                self.link.send(p.Envelope(p.T_MSG, room=ev.room, body=f"/who {ev.room}"))
+        elif k == "part_self":
+            self._to(0, theme.format_event(ev, nick))
+            i = self._find("room", ev.room)
+            if i is not None:
+                self.close(i)
+        elif k == "direct_notice":
+            i = self._query_window(ev.nick or "?", ev.src)
+            self._to(i, theme.format_event(ev, nick), activity=True, mention=True)
+        elif k in ("msg", "action", "notice", "join", "part") and ev.room:
+            i = self._room_window(ev.room)
+            self._to(i, theme.format_event(ev, nick), activity=k in ACTIVITY, mention=ev.mention)
+        elif k == "hub_notice" and ev.room and self._find("room", ev.room) is not None:
+            self._to(self._find("room", ev.room), theme.format_event(ev, nick))
+        elif k in ("status", "welcome", "disconnected"):
+            self._system(theme.format_event(ev, nick))
+        else:
+            self._here(theme.format_event(ev, nick))
         if self.app.is_running:
             self.app.invalidate()
-
-    def _add(self, line: Optional[theme.Line]) -> None:
-        if line is None:
-            return
-        self.lines.append(line)
-        if len(self.lines) > SCROLLBACK:
-            del self.lines[: len(self.lines) - SCROLLBACK]
 
     # ── rendering ────────────────────────────────────────────────────────
 
     def _screen_text(self) -> StyleAndTextTuples:
         out: StyleAndTextTuples = []
-        for i, line in enumerate(self.lines):
+        for i, line in enumerate(self.win.visible()):
             if i:
                 out.append(("", "\n"))
             out.extend(line)
         return out
 
     def _bottom(self) -> Point:
-        return Point(0, max(0, len(self.lines) - 1))
+        return Point(0, max(0, len(self.win.visible()) - 1))
 
     def _status1(self) -> StyleAndTextTuples:
-        s = self.session
+        s, w = self.session, self.win
         hub = s.welcome.hub if s.welcome else "—"
         hops = self.link.hops if self.link is not None and self.link.hops is not None else "?"
-        modes = "" if self.room in s.joined else "(fuori)"
-        return [("", f"[{time.strftime('%H:%M')}] [{s.nick}] [1:#{self.room}{modes}] [Act: ] "
-                     f"[Hub: {hub} {hops}hop] ")]
+        out: StyleAndTextTuples = [("", f"[{time.strftime('%H:%M')}] [{s.nick}] ")]
+        out.append(("", f"[{self.current + 1}:{w.label}"))
+        if w.kind == "room" and w.name not in s.joined:
+            out.append(("", "(fuori)"))
+        out.append(("", "] [Act: "))
+        first = True
+        for i, x in enumerate(self.windows):
+            if i != self.current and x.unread:
+                out.append(("", "" if first else ","))
+                out.append((theme.ACT_MENTION if x.mention else "", str(i + 1)))
+                first = False
+        out.append(("", f"] [Hub: {hub} {hops}hop] "))
+        return out
 
     def _status2(self) -> StyleAndTextTuples:
-        s = self.session
-        people = s.members.get(self.room, {})
+        s, w = self.session, self.win
+        people = s.members.get(w.name, {}) if w.kind == "room" else {}
         lag = self.lag
         if lag is None and self.link is not None:
             lag = self.link.rtt
         lag_s = f"{lag:.1f}s" if isinstance(lag, (int, float)) else "?"
         used = len(self.input.text.encode("utf-8"))
         conn = "" if self.link is not None and self.link.connected.is_set() else " [non connesso]"
-        return [("", f"[O/0 N/{len(people)} V/0] [Lag {lag_s}] [Byte {used}/{s.max_body()}]{conn}"
+        more = " [-- MORE --]" if w.scroll else ""
+        return [("", f"[O/0 N/{len(people)} V/0] [Lag {lag_s}] [Byte {used}/{s.max_body()}]{conn}{more}"
                      f"  -bitchr {__version__}-")]
+
+    # ── keys ─────────────────────────────────────────────────────────────
+
+    def _keys(self) -> KeyBindings:
+        kb = KeyBindings()
+
+        @kb.add("c-c")
+        @kb.add("c-d")
+        def _quit(event):
+            event.app.exit()
+
+        @kb.add("c-l")
+        def _redraw(event):
+            event.app.renderer.clear()
+
+        for n in range(1, 10):
+            @kb.add("escape", str(n))
+            def _alt(event, n=n):
+                self.focus(n - 1)
+
+        @kb.add("c-n")
+        @kb.add("escape", "right")
+        def _next(event):
+            self.focus((self.current + 1) % len(self.windows))
+
+        @kb.add("c-p")
+        @kb.add("escape", "left")
+        def _prev(event):
+            self.focus((self.current - 1) % len(self.windows))
+
+        @kb.add("pageup")
+        def _up(event):
+            self.win.page(self._rows(), up=True)
+
+        @kb.add("pagedown")
+        def _down(event):
+            self.win.page(self._rows(), up=False)
+
+        @kb.add("tab")
+        def _tab(event):
+            self.complete()
+
+        return kb
+
+    def _rows(self) -> int:
+        try:
+            return self.app.output.get_size().rows - 3
+        except Exception:
+            return 20
+
+    def complete(self) -> None:
+        """Tab: complete the nick before the cursor; Tab again cycles."""
+        buf = self.input
+        if self._tab and buf.text == self._tab.get("result"):
+            t = self._tab
+            t["i"] = (t["i"] + 1) % len(t["matches"])
+        else:
+            text = buf.document.text_before_cursor
+            start = text.rfind(" ") + 1
+            at = text[start:].startswith("@")
+            word = text[start:].lstrip("@")
+            names = set()
+            w = self.win
+            if w.kind == "room":
+                names |= {n for n in self.session.members.get(w.name, {}).values() if n}
+            names |= {x.name for x in self.windows if x.kind == "query"}
+            names.discard(self.session.nick)
+            matches = sorted((n for n in names if n.lower().startswith(word.lower())), key=str.lower)
+            if not matches:
+                return
+            t = self._tab = {"head": text[:start] + ("@" if at else ""),
+                             "tail": buf.document.text_after_cursor, "matches": matches, "i": 0,
+                             "first": start == 0 and not at}
+        name = t["matches"][t["i"]]
+        new = t["head"] + name + (": " if t["first"] else " ")
+        buf.text = new + t["tail"]
+        buf.cursor_position = len(new)
+        t["result"] = buf.text
 
     # ── input ────────────────────────────────────────────────────────────
 
     def _accept(self, buf: Buffer) -> bool:
         text = buf.text.strip()
+        self._tab = None
         if text:
+            self.win.scroll = 0
             self.handle_input(text)
         return False  # clear the line
 
-    def handle_input(self, text: str) -> None:
-        s = self.session
-        if text.startswith("/"):
-            cmd, _, rest = text[1:].partition(" ")
-            cmd = cmd.lower()
-            if cmd in ("quit", "exit", "bye"):
-                self.app.exit()
-                return
-            if cmd == "clear":
-                self.lines.clear()
-                return
-            if cmd == "help":
-                for h in HELP:
-                    self._add(theme.format_event(Event("info", text=h), s.nick))
-                return
-            if cmd == "me":
-                if rest.strip():
-                    self._say(p.T_ACTION, rest.strip())
-                return
-            if cmd == "ping":
-                if self.link is not None:
-                    self.link.send(p.Envelope(p.T_PING))
-                return
-            if cmd == "who":
-                rest = rest.strip() or self.room
-            # everything else is a hub command, sent as a room message
-            if self.link is not None:
-                self.link.send(p.Envelope(p.T_MSG, room=self.room,
-                                          body=f"/{cmd} {rest}".strip()))
-            return
-        self._say(p.T_MSG, text)
+    def _error(self, text: str) -> None:
+        self._here(theme.format_event(Event("error", text=text), self.session.nick))
 
-    def _say(self, mtype: int, text: str) -> None:
-        s = self.session
-        if len(text.encode("utf-8")) > s.max_body():
-            self._add(theme.format_event(Event(
-                "error", text=f"troppo lungo: {len(text.encode('utf-8'))} byte, l'hub ne accetta {s.max_body()}"),
-                s.nick))
+    def _info(self, text: str) -> None:
+        self._here(theme.format_event(Event("info", text=text), self.session.nick))
+
+    def _room_or_error(self) -> Optional[str]:
+        if self.win.kind == "room":
+            return self.win.name
+        self._error("questo comando va dato in una finestra di stanza")
+        return None
+
+    def _send(self, env: p.Envelope) -> bool:
+        return self.link is not None and self.link.send(env)
+
+    def handle_input(self, text: str) -> None:
+        s, w = self.session, self.win
+        if not text.startswith("/"):
+            if w.kind == "room":
+                self._say(p.T_MSG, w.name, text)
+            elif w.kind == "query":
+                self._private(w.peer, w.name, text)
+            else:
+                self._error("sei nella finestra dell'hub: /join <stanza> per entrare in una stanza")
             return
-        if self.link is None or not self.link.send(p.Envelope(mtype, room=self.room, body=text)):
+        cmd, _, rest = text[1:].partition(" ")
+        cmd, rest = cmd.lower(), rest.strip()
+        if cmd in ("quit", "exit", "bye"):
+            self.app.exit()
+        elif cmd == "clear":
+            w.lines.clear()
+            w.scroll = 0
+        elif cmd == "help":
+            for h in HELP:
+                self._info(h)
+        elif cmd in ("window", "win", "w"):
+            if rest.isdigit():
+                self.focus(int(rest) - 1)
+        elif cmd == "join":
+            room = p.normalize_room(rest.split(" ")[0]) if rest else ""
+            if not room:
+                self._error("uso: /join <stanza>")
+                return
+            i = self._find("room", room)
+            if i is not None and room in s.joined:
+                self.focus(i)
+                return
+            self.focus(self._room_window(room))
+            self._focus_on_join = room
+            self._send(p.Envelope(p.T_JOIN, room=room))
+        elif cmd in ("part", "leave"):
+            room = p.normalize_room(rest.split(" ")[0]) if rest else (w.name if w.kind == "room" else "")
+            if not room:
+                self._error("uso: /part <stanza>")
+                return
+            if room in s.joined:
+                self._send(p.Envelope(p.T_PART, room=room))
+            else:
+                i = self._find("room", room)
+                if i is not None:
+                    self.close(i)
+        elif cmd in ("close", "wc"):
+            if w.kind == "room":
+                self.handle_input(f"/part {w.name}")
+            elif w.kind == "query":
+                self.close(self.current)
+        elif cmd in ("msg", "notice"):
+            who, _, body = rest.partition(" ")
+            if not who or not body.strip():
+                self._error("uso: /msg <nick> <testo>")
+                return
+            peer = s.resolve(who)
+            if peer is None:
+                self._error(f"non conosco l'identità di {who}: deve aver scritto o essere entrato mentre c'eri")
+                return
+            self._private(peer, who if len(who) != 32 else s.name_for(peer), body.strip(), open_window=False)
+        elif cmd == "query":
+            peer = s.resolve(rest) if rest else None
+            if peer is None:
+                self._error(f"non conosco l'identità di {rest or '?'}")
+                return
+            self.focus(self._query_window(rest if len(rest) != 32 else s.name_for(peer), peer))
+        elif cmd == "me":
+            room = self._room_or_error()
+            if room and rest:
+                self._say(p.T_ACTION, room, rest)
+        elif cmd == "nick":
+            new = p.clean_nick(rest)
+            if not new:
+                self._error("uso: /nick <nuovo nick>")
+                return
+            limit = s.welcome.max_nick_bytes if s.welcome else 32
+            new = new.encode("utf-8")[:limit].decode("utf-8", "ignore")
+            old, s.nick = s.nick, new
+            self._system(theme.format_event(Event("info", text=f"ora sei {new} (prima {old})"), new))
+        elif cmd == "ping":
+            self._send(p.Envelope(p.T_PING))
+        elif cmd in ("who", "names"):
+            room = p.normalize_room(rest) if rest else self._room_or_error()
+            if room:
+                self._send(p.Envelope(p.T_MSG, room=room, body=f"/who {room}"))
+        elif cmd in ROOM_COMMANDS:
+            first = rest.split(" ")[0] if rest else ""
+            if first.startswith("#") or (first and p.normalize_room(first) in s.joined):
+                # "/kick #room nick", the IRC way: the room is already there
+                room, rest = p.normalize_room(first), rest[len(first):].strip()
+            else:
+                room = self._room_or_error()
+            if room:
+                self._send(p.Envelope(p.T_MSG, room=room, body=f"/{cmd} {room} {rest}".strip()))
+        else:
+            # anything else is a hub command (/list, /stats, /kline...): it
+            # travels as a room message, so it needs some room to ride on
+            room = w.name if w.kind == "room" else next(iter(sorted(s.joined)), None)
+            if room is None:
+                self._error("entra prima in una stanza: i comandi viaggiano dentro una stanza")
+                return
+            self._send(p.Envelope(p.T_MSG, room=room, body=f"/{cmd} {rest}".strip()))
+
+    def _too_long(self, text: str) -> bool:
+        n = len(text.encode("utf-8"))
+        if n > self.session.max_body():
+            self._error(f"troppo lungo: {n} byte, l'hub ne accetta {self.session.max_body()}")
+            return True
+        return False
+
+    def _say(self, mtype: int, room: str, text: str) -> None:
+        s = self.session
+        if self._too_long(text) or not self._send(p.Envelope(mtype, room=room, body=text)):
             return
         # shown at once; the hub's echo carries the same id and is dropped
-        self._add(theme.format_event(Event("action" if mtype == p.T_ACTION else "msg",
-                                           room=self.room, nick=s.nick, src=s.my_hash,
-                                           text=text, own=True), s.nick))
+        self._to(self._room_window(room), theme.format_event(Event(
+            "action" if mtype == p.T_ACTION else "msg", room=room, nick=s.nick, src=s.my_hash,
+            text=text, own=True), s.nick))
+
+    def _private(self, peer: bytes, nick: str, text: str, open_window: bool = True) -> None:
+        s = self.session
+        if self._too_long(text):
+            return
+        try:
+            env = s.direct_notice(peer, text)
+        except ValueError as e:
+            self._error(str(e))
+            return
+        if not self._send(env):
+            return
+        line = theme.format_event(Event("direct_out", nick=nick, text=text), s.nick)
+        i = self._query_window(nick, peer)
+        self._to(i, line)
+        if not open_window and i != self.current:
+            self._here(line)
 
     # ── run ──────────────────────────────────────────────────────────────
 

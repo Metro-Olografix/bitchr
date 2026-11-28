@@ -117,3 +117,40 @@ def logo_lines(columns: int = 80) -> List[Line]:
     lines.append([])
     lines.append(_bar(width))
     return lines
+
+
+def load_logo(spec: str, columns: int) -> List[Line]:
+    """The start-up logo from the [ui] logo setting.
+
+    "auto" (default), "classic", "wide", "none", or the path of a text file
+    whose ANSI colour codes are kept (other escape codes are dropped).
+    """
+    if spec in ("", "auto"):
+        return logo_lines(columns)
+    if spec == "classic":
+        return logo_lines(80)
+    if spec == "wide":
+        return logo_lines(WIDE_MIN_COLUMNS)
+    if spec == "none":
+        return []
+    import os
+
+    from prompt_toolkit.formatted_text import ANSI, to_formatted_text
+
+    with open(os.path.expanduser(spec), encoding="utf-8", errors="replace") as f:
+        text = f.read(64 * 1024)
+    lines: List[Line] = [[]]
+    for style, chunk in to_formatted_text(ANSI(text)):
+        parts = chunk.split("\n")
+        for i, part in enumerate(parts):
+            if i:
+                lines.append([])
+            if part:
+                cur = lines[-1]
+                if cur and cur[-1][0] == style:
+                    cur[-1] = (style, cur[-1][1] + part)  # merge runs of one style
+                else:
+                    cur.append((style, part))
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines[:60]

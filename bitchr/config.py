@@ -1,0 +1,96 @@
+"""~/.bitchr/config.toml: hub, nick, rooms to join, Reticulum config dir, theme and logo.
+
+Command-line flags win over the file. A commented template is written on first
+run so the file is easy to discover.
+"""
+
+from __future__ import annotations
+
+import getpass
+import os
+import tomllib
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+HOME = os.path.expanduser("~/.bitchr")
+CONFIG_PATH = os.path.join(HOME, "config.toml")
+
+TEMPLATE = """\
+# BitchR configuration. Command-line flags override these values.
+
+[server]
+# rrc.hub destination hash (32 hex characters)
+# hub = "7039005a0c3de945a5e6be383cdc3c60"
+# nick = "NeURo"
+# rooms joined at start and after every reconnect
+# rooms = ["olografix"]
+# Reticulum config directory of the running shared instance (default: RNS's own)
+# configdir = "~/.reticulum"
+# identity = "~/.bitchr/identity"
+
+[ui]
+# logo: "auto" (wide from 100 columns), "classic", "wide", "none",
+# or the path of a text file (ANSI colour codes allowed)
+# logo = "auto"
+# theme: path of a TOML file with a [colors] table, see README
+# theme = "~/.bitchr/theme.toml"
+# ring the terminal bell on mentions and private messages
+# bell = true
+"""
+
+
+@dataclass
+class Config:
+    hub: Optional[str] = None
+    nick: Optional[str] = None
+    rooms: List[str] = field(default_factory=list)
+    configdir: Optional[str] = None
+    identity: str = os.path.join(HOME, "identity")
+    logo: str = "auto"
+    theme: Optional[str] = None
+    bell: bool = True
+
+
+def _str(v, where):
+    if v is None or isinstance(v, str):
+        return v
+    raise ValueError(f"{where} must be a string")
+
+
+def load(path: str = CONFIG_PATH, write_template: bool = True) -> Config:
+    cfg = Config()
+    if not os.path.isfile(path):
+        if write_template and path == CONFIG_PATH:
+            os.makedirs(HOME, mode=0o700, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(TEMPLATE)
+        return cfg
+    with open(path, "rb") as f:
+        data = tomllib.load(f)
+    server = data.get("server", {}) or {}
+    ui = data.get("ui", {}) or {}
+    cfg.hub = _str(server.get("hub"), "server.hub")
+    cfg.nick = _str(server.get("nick"), "server.nick")
+    rooms = server.get("rooms", [])
+    if isinstance(rooms, str):
+        rooms = [rooms]
+    if not isinstance(rooms, list) or not all(isinstance(r, str) for r in rooms):
+        raise ValueError("server.rooms must be a list of strings")
+    cfg.rooms = rooms
+    cfg.configdir = _str(server.get("configdir"), "server.configdir")
+    cfg.identity = _str(server.get("identity"), "server.identity") or cfg.identity
+    cfg.logo = _str(ui.get("logo"), "ui.logo") or "auto"
+    cfg.theme = _str(ui.get("theme"), "ui.theme")
+    bell = ui.get("bell", True)
+    if not isinstance(bell, bool):
+        raise ValueError("ui.bell must be true or false")
+    cfg.bell = bell
+    return cfg
+
+
+def default_nick() -> str:
+    return getpass.getuser()[:32]
+
+
+def expand(path: Optional[str]) -> Optional[str]:
+    return os.path.expanduser(path) if path else path

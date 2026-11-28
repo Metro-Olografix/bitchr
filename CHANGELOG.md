@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 — 2026-11-28 (M3: windows and commands)
+
+- **Windows, BitchX style.** Window 1 is the hub; every room and every private
+  chat has its own. Alt+1…9, Ctrl-N / Ctrl-P (or Alt+arrows) switch; `[Act: 3,4]`
+  lists windows with news, a mention in yellow; the bell rings on mentions and
+  private messages (`[ui] bell`).
+- **Commands:** `/join`, `/part`, `/close`, `/msg`, `/query`, `/me`, `/topic`,
+  `/who` `/names`, `/kick` `/op` `/deop` `/voice` `/devoice` `/ban` `/invite`
+  `/mode` (the current room is added, or give `#room` IRC-style), `/nick`,
+  `/window`, `/ping`, `/clear`, `/help`, `/quit`; anything else goes to the hub.
+- **Private messages** over rrcd's direct NOTICE (capability 2): they need the
+  peer's full identity, learnt when they speak or join while you are there.
+- **Tab** completes nicks of the room (cycles on repeat; `nick: ` at the start
+  of the line, `@nick` kept); **PageUp/PageDown** scroll back, `[-- MORE --]`
+  while reading, and new lines do not move the view.
+- **`~/.bitchr/config.toml`** (template written on first run): hub, nick, rooms
+  joined at start and after every reconnect, Reticulum config dir, identity,
+  logo, theme, bell. Command-line flags win; `--room` is repeatable.
+- **Themes and logos from files:** `[ui] theme` points to a TOML `[colors]`
+  table (validated on load); `[ui] logo` is auto / classic / wide / none or a
+  text file with ANSI colours.
+
 ## 0.2.0 — 2026-11-28 (M2: protocol hardening)
 
 - **Hostile input never reaches the terminal.** Text and nicks from the hub or

@@ -28,8 +28,38 @@ RED = "fg:ansibrightred"
 HILITE = "bg:ansiyellow fg:ansiblack"
 
 STATUS_BAR = "bg:ansiblue fg:ansiwhite"
+ACT_MENTION = "bg:ansiblue fg:ansibrightyellow bold"
 INPUT = "fg:ansiwhite"
+PROMPT = "fg:ansibrightcyan"
 SCREEN = "bg:ansiblack fg:ansigray"
+
+# names a theme file may set in its [colors] table
+THEMABLE = ("gray", "dark", "white", "blue", "bblue", "cyan", "green", "yellow", "magenta",
+            "red", "hilite", "status_bar", "act_mention", "input", "prompt", "screen")
+
+
+def load_theme(path: str) -> None:
+    """Override colours from a TOML file: [colors] gray = "fg:ansigray", ...
+
+    Values are prompt_toolkit style strings; a bad one fails here, with its
+    name, instead of in the middle of drawing.
+    """
+    import tomllib
+
+    from prompt_toolkit.styles import Style
+
+    with open(path, "rb") as f:
+        colors = tomllib.load(f).get("colors", {})
+    for name, value in colors.items():
+        if name not in THEMABLE:
+            raise ValueError(f"theme: unknown colour '{name}' (known: {', '.join(THEMABLE)})")
+        if not isinstance(value, str):
+            raise ValueError(f"theme: '{name}' must be a style string")
+        try:
+            Style.from_dict({"x": value}).get_attrs_for_style_str("class:x")
+        except Exception as e:
+            raise ValueError(f"theme: '{name}' = {value!r} is not a valid style: {e}") from None
+        globals()[name.upper()] = value
 
 
 def stamp(ts: Optional[float] = None) -> Line:
@@ -89,6 +119,8 @@ def format_event(ev: Event, my_nick: str) -> Optional[Line]:
         return s + [(MAGENTA, f"-{ev.nick}-"), ("", " "), (GRAY, ev.text)]
     if k == "direct_notice":
         return s + [(RED, f"-{ev.nick}-"), (DARK, " (privato) "), (GRAY, ev.text)]
+    if k == "direct_out":
+        return s + [(GREEN, "-> "), (RED, f"*{ev.nick}*"), ("", " "), (GRAY, ev.text)]
     if k == "hub_notice":
         return s + [(CYAN, "-:- "), (MAGENTA, f"-{ev.nick}-"), ("", " "), (GRAY, ev.text)]
     if k == "error":
