@@ -217,7 +217,9 @@ class Session:
             self.members[room][self.key(self.my_hash)] = self.nick
             self.emit(Event("joined_self", room=room, nick=self.nick, src=self.my_hash, own=True))
             return
-        if env.nick and hashes:
+        if not env.nick:
+            return  # the answer to a repeated JOIN: we are already in
+        if hashes:
             for h in hashes:
                 self.learn(h, env.nick)
         targets = hashes or [None]

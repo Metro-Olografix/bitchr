@@ -18,6 +18,15 @@ from .session import Event, Session, short
 PATH_TIMEOUT = 30.0
 LINK_TIMEOUT = 30.0
 WELCOME_TIMEOUT = 30.0
+# Single packets on a link are not retransmitted, and over LoRa one gets lost
+# now and then. A lost WELCOME must not cost a whole new link (seen on the air
+# on 28 Nov 2026: HELLO answered, WELCOME never arrived, the greeting did), so
+# HELLO is repeated on the same link; rrcd and MeshChatX accept a re-HELLO. A
+# lost JOINED would leave a room "outside" for good, so JOIN is repeated too.
+HELLO_TRIES = 3
+WATCH_TICK = 5.0
+JOIN_RETRY = 15.0
+JOIN_TRIES = 3
 BACKOFF = (5, 10, 20, 40, 60)
 # A hub that dies without closing the link is only noticed by RNS after its
 # keepalive gives up (minutes). After IDLE_PING seconds with nothing from the
@@ -54,6 +63,7 @@ class HubLink:
         self.hops: Optional[int] = None
         self.connected = threading.Event()
         self.idle_ping = IDLE_PING
+        self._join_sent: dict = {}  # room -> (monotonic time of last JOIN, tries)
         self._stop = threading.Event()
         self._closed = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -106,9 +116,10 @@ class HubLink:
 
     def _watch(self) -> None:
         ping_at = None
-        while not self._closed.wait(5.0):
+        while not self._closed.wait(WATCH_TICK):
             if self._stop.is_set():
                 return
+            self._retry_joins()
             idle = time.monotonic() - self.session.last_rx
             if ping_at is None and self.idle_ping and idle > self.idle_ping:
                 if self.send(p.Envelope(p.T_PING), quiet=True):
@@ -123,6 +134,16 @@ class HubLink:
                     except Exception:
                         pass
                     self._closed.set()
+
+    def _retry_joins(self) -> None:
+        now = time.monotonic()
+        for room in self.rooms():
+            if room in self.session.joined:
+                self._join_sent.pop(room, None)
+                continue
+            sent, tries = self._join_sent.get(room, (0.0, 0))
+            if tries == 0 or (tries < JOIN_TRIES and now - sent > JOIN_RETRY):
+                self.send(p.Envelope(p.T_JOIN, room=room))
 
     def _connect_once(self) -> bool:
         RNS = self.RNS
@@ -166,9 +187,16 @@ class HubLink:
             link.teardown()
             return False
         link.identify(self.identity)
-        self.send(p.hello(self.identity.hash, self.session.nick, _version()))
+        rtt = self.rtt or 1.0
+        retry = max(6.0, 4 * rtt)  # 1 hop of LoRa answers in 2-3 s
         t0 = time.time()
+        tries = 0
         while self.session.welcome is None and time.time() - t0 < WELCOME_TIMEOUT:
+            if tries < HELLO_TRIES and time.time() - t0 >= tries * retry:
+                if tries:
+                    self._status(f"nessun WELCOME: ripeto HELLO ({tries + 1}/{HELLO_TRIES})")
+                self.send(p.hello(self.identity.hash, self.session.nick, _version()))
+                tries += 1
             if self._stop.wait(0.1) or self._closed.is_set():
                 break
         if self.session.welcome is None:
@@ -176,8 +204,8 @@ class HubLink:
             link.teardown()
             return False
         self.connected.set()
-        for room in self.rooms():
-            self.send(p.Envelope(p.T_JOIN, room=room))
+        self._join_sent.clear()
+        self._retry_joins()  # first JOIN for every room; repeated by the watchdog
         return True
 
     def _via(self) -> str:
@@ -198,6 +226,9 @@ class HubLink:
             self.emit(Event("error", text="troppi messaggi in un minuto: aspetta un momento"))
             return False
         data = p.encode(self.session.outgoing(env, quiet=quiet))
+        if env.type == p.T_JOIN and env.room:
+            _, tries = self._join_sent.get(env.room, (0.0, 0))
+            self._join_sent[env.room] = (time.monotonic(), tries + 1)
         mdu = getattr(link, "mdu", None) or getattr(self.RNS.Link, "MDU", 0)
         if mdu and len(data) > mdu:
             self.emit(Event("error", text=f"messaggio troppo grande per il link ({len(data)} > {mdu} byte)"))

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1 — 2026-11-28
+
+- **Lost packets over LoRa.** Single packets on an RNS link are not
+  retransmitted; on the first real connection over the air the hub's WELCOME
+  was lost (its greeting arrived) and BitchR threw the link away after 30 s.
+  Now HELLO is repeated on the same link (up to 3 times, every max(6 s, 4×RTT))
+  and a JOIN without answer is repeated after 15 s (up to 3 times). A second
+  JOINED for a room we are already in is ignored instead of showing a bogus
+  "? has joined".
+
 ## 0.3.0 — 2026-11-28 (M3: windows and commands)
 
 - **Windows, BitchX style.** Window 1 is the hub; every room and every private
