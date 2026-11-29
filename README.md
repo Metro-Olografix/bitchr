@@ -23,7 +23,7 @@ radio the status bar shows hops, interface and airtime, see [LoRa](#lora).*
 - a headless mode that speaks JSON lines, for bots and bridges;
 - only ever a **client** of a Reticulum shared instance: it never opens a radio.
 
-Status: **1.0.2**. In daily use on the Metro Olografix RRC hub, over LoRa, and as
+Status: **1.0.5**. In daily use on the Metro Olografix RRC hub, over LoRa, and as
 the engine of its Telegram bridge.
 
 ## Requirements

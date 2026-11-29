@@ -267,7 +267,7 @@ def test_version_and_clock_sit_on_the_right_edge():
     app, s = make()
     import re
     from bitchr import __version__
-    assert not re.search(r"\[\d\d:\d\d\]", text_of(app._status1()))  # the clock left line 1
+    assert not re.search(r"\[\d\d:\d\d\]", text_of(app._status1()))  # not among the fields
     assert f"-bitchr {__version__}-" not in text_of(app._status2())
-    assert text_of(app._status1_right()).strip() == f"-bitchr {__version__}-"
-    assert re.fullmatch(r"\[\d\d:\d\d\]", text_of(app._status2_right()).strip())
+    assert re.fullmatch(r"\[\d\d:\d\d\]", text_of(app._status1_right()).strip())
+    assert text_of(app._status2_right()).strip() == f"-bitchr {__version__}-"

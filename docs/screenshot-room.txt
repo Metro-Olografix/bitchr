@@ -1,26 +1,26 @@
-[13:45] -:- cerco il percorso per l'hub [5fb66072]…
-[13:45] -:- connessione all'hub [5fb66072] · 0 hop via Local shared instance
-[13:45] -:- Connesso all'hub RRC (rrc 0.3.2, max 350 byte)
-[13:45] -:- -RRC- Welcome to the Metro Olografix RRC hub
-[13:45] [*] NeURo [168dd70c] has joined #olografix
-[13:45] -:- -RRC- room olografix: unregistered; mode=(none); topic=(none)
-[13:45] -:- [Users(#olografix:2)]
+[21:31] -:- cerco il percorso per l'hub [5fb66072]…
+[21:31] -:- connessione all'hub [5fb66072] · 0 hop via Local shared instance
+[21:31] -:- Connesso all'hub RRC (rrc 0.3.2, max 350 byte)
+[21:31] -:- -RRC- Welcome to the Metro Olografix RRC hub
+[21:31] [*] NeURo [b61e4daa] has joined #olografix
+[21:31] -:- -RRC- room olografix: unregistered; mode=(none); topic=(none)
+[21:31] -:- [Users(#olografix:2)]
   [ bob            ] [ NeURo          ]
-[13:45] <NeURo> hello from BitchR on linux
-[13:45] <bob> hi NeURo, bob here
-[13:45] * bob waves at @NeURo
-[13:46] * NeURo waves back
-[13:46] <bob> anyone tried the new solar relay on the terrace?
-[13:46] <bob> it held through the night, 3.52 V at dawn
-[13:46] <NeURo> nice, and the hub answers at 1 hop over LoRa
-[13:46] <bob> ngiorno
-[13:46] <bob> ngiorno
+[21:31] <NeURo> hello from BitchR on linux
+[21:31] <bob> hi NeURo, bob here
+[21:31] * bob waves at @NeURo
+[21:31] * NeURo waves back
+[21:31] <bob> anyone tried the new solar relay on the terrace?
+[21:31] <bob> it held through the night, 3.52 V at dawn
+[21:31] <NeURo> nice, and the hub answers at 1 hop over LoRa
+[21:31] <bob> ngiorno
+[21:31] <bob> ngiorno
 
 
 
 
 
 
-[13:46] [NeURo] [2:#olografix] [Act: ] [Hub: RRC 0hop LAN]
-[O/0 N/2 V/0] [Lag 0.0s] [Byte 13/350]  -bitchr 1.0.1-
+[NeURo] [2:#olografix] [Act: ] [Hub: RRC 0hop LAN]                                                              [21:32]
+[O/0 N/2 V/0] [Lag 0.0s] [Byte 13/350]                                                                   -bitchr 1.0.5-
 [#olografix] typing a line

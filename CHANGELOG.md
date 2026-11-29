@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5 — 2026-11-29
+
+- Changed: clock and version swapped on the right edge: the clock on the first
+  bar, the version below it on the second. README screenshots retaken.
+
 ## 1.0.4 — 2026-11-29
 
 - Changed: the status bars keep the clock and the version on the right edge, the

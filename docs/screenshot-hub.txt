@@ -12,15 +12,15 @@
   ████████████║     ████║       ████████║     ██████████║   ████║     ████║  ████║     ████║
   ╚═══════════╝     ╚═══╝       ╚═══════╝     ╚═════════╝   ╚═══╝     ╚═══╝  ╚═══╝     ╚═══╝
 
-                 ─────── Reticulum Relay Chat · v1.0.1 · LoRa ready ───────
+                 ─────── Reticulum Relay Chat · v1.0.5 · LoRa ready ───────
                       a tribute to BitchX · by NeURo · Metro Olografix
 
 ░▒▓██████████████████████████████████████████████████████████████████████████████████████▓▒░
-[13:45] -:- cerco il percorso per l'hub [5fb66072]…
-[13:45] -:- connessione all'hub [5fb66072] · 0 hop via Local shared instance
-[13:45] -:- Connesso all'hub RRC (rrc 0.3.2, max 350 byte)
+[21:31] -:- cerco il percorso per l'hub [5fb66072]…
+[21:31] -:- connessione all'hub [5fb66072] · 0 hop via Local shared instance
+[21:31] -:- Connesso all'hub RRC (rrc 0.3.2, max 350 byte)
 
 
-[13:46] [NeURo] [1:status] [Act: ] [Hub: RRC 0hop LAN]
-[O/0 N/0 V/0] [Lag 0.0s] [Byte 13/350]  -bitchr 1.0.1-
+[NeURo] [1:status] [Act: ] [Hub: RRC 0hop LAN]                                                                  [21:32]
+[O/0 N/0 V/0] [Lag 0.0s] [Byte 13/350]                                                                   -bitchr 1.0.5-
 [status] typing a line

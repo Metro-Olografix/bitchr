@@ -83,7 +83,7 @@ class BitchRApp:
                                          get_cursor_position=self._bottom),
             wrap_lines=True, always_hide_cursor=True, style=theme.SCREEN)
         # each bar: the fields on the left, a fixed tag on the right edge
-        # (version above, clock below), as wide as its text
+        # (clock above, version below), as wide as its text
         bar1 = VSplit([Window(FormattedTextControl(self._status1), height=1),
                        Window(FormattedTextControl(self._status1_right), height=1,
                               dont_extend_width=True)], style=theme.STATUS_BAR)
@@ -282,10 +282,10 @@ class BitchRApp:
         return out
 
     def _status1_right(self) -> StyleAndTextTuples:
-        return [("", f" -bitchr {__version__}- ")]
+        return [("", f" [{time.strftime('%H:%M')}] ")]
 
     def _status2_right(self) -> StyleAndTextTuples:
-        return [("", f" [{time.strftime('%H:%M')}] ")]
+        return [("", f" -bitchr {__version__}- ")]
 
     def _air(self) -> StyleAndTextTuples:
         """[Air 0.84%/1%]: our radio's airtime over the last hour, coloured by margin."""
