@@ -22,6 +22,7 @@ SEEN_IDS_MAX = 4096
 RESOURCE_MAX_BYTES = 64 * 1024  # a MOTD or a long notice, not a file transfer
 RESOURCE_TTL = 60.0
 RESOURCE_PENDING_MAX = 8
+PING_MAX_AGE = 120.0  # s: a PING still unanswered by then was lost (the link gives up at 60 s)
 RATE_MARGIN = 0.8  # stay under the hub's own limit: an ERROR costs a packet too
 WHO_RE = re.compile(r"^members in (?P<room>\S+): (?P<list>.*)$")
 WHO_ITEM_RE = re.compile(r"(?P<nick>[^,()]+?) \((?P<hash>[0-9a-f]{6,32})\)")
@@ -114,6 +115,9 @@ class Session:
         self._remember(self._sent, env.mid)
         self._remember(self._seen, env.mid)
         if env.type == p.T_PING:
+            # the hub echoes the PING body in the PONG: our id makes the match exact
+            if env.body is None:
+                env.body = env.mid
             self._ping_sent[env.mid] = (time.monotonic(), quiet)
         if env.type == p.T_PART and env.room:
             self.parting.add(env.room)
@@ -293,12 +297,27 @@ class Session:
                         extra={"id": env.mid.hex()}))
 
     def _pong(self, env: p.Envelope) -> None:
-        # PONG carries its own id; the oldest outstanding ping is the one answered
-        if not self._ping_sent:
+        # A PING lost on the air never gets its PONG: left in the table it would
+        # be matched by the next PONG and the lag would read "since then" (2054 s
+        # on 29 Nov 2026). Old pings are dropped, and the PONG is matched by the
+        # id echoed in its body; only a hub that does not echo falls back to the
+        # oldest ping.
+        now = time.monotonic()
+        for mid, (sent, _q) in list(self._ping_sent.items()):
+            if now - sent > PING_MAX_AGE:
+                del self._ping_sent[mid]
+        echo = bytes(env.body) if isinstance(env.body, (bytes, bytearray)) else None
+        if echo is not None:
+            hit = self._ping_sent.pop(echo, None)
+            if hit is None:
+                return  # the answer to a ping we already gave up on
+            sent, quiet = hit
+        elif self._ping_sent:
+            mid, (sent, quiet) = next(iter(self._ping_sent.items()))
+            self._ping_sent.pop(mid)
+        else:
             return
-        mid, (sent, quiet) = next(iter(self._ping_sent.items()))
-        self._ping_sent.pop(mid)
-        self.emit(Event("lag", extra={"seconds": time.monotonic() - sent, "quiet": quiet}))
+        self.emit(Event("lag", extra={"seconds": now - sent, "quiet": quiet}))
 
     def _error(self, env: p.Envelope) -> None:
         self.emit(Event("error", room=p.normalize_room(env.room or "") or None,

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.3 — 2026-11-29
+
+- Fixed: the status bar could show an absurd lag (2054 s seen on 29 Nov). A PING
+  lost on the air never got its PONG and stayed in the table, so the next PONG
+  was matched to it and the lag counted from then. Now the PING carries its own
+  id in the body, the hub echoes it in the PONG and the match is exact; pings
+  unanswered after 120 s are forgotten. A hub that does not echo still works
+  (oldest live ping).
+
 ## 1.0.2 — 2026-11-28
 
 - Fixed: with two or more rooms in the configuration, every connection showed

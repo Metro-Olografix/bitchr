@@ -148,3 +148,32 @@ def test_last_rx_moves_on_any_traffic():
     time.sleep(0.01)
     s.handle(p.decode(raw(p.T_PONG, b"q" * 8, {4: HUB})))
     assert s.last_rx > before
+
+
+def test_pong_matches_its_own_ping_by_the_echoed_id():
+    s, ev = make()
+    lost = s.outgoing(p.Envelope(p.T_PING), quiet=True)
+    assert lost.body == lost.mid  # the id travels in the body, the hub echoes it
+    s._ping_sent[lost.mid] = (time.monotonic() - 2000, True)  # lost on the air long ago
+    ping = s.outgoing(p.Envelope(p.T_PING))
+    s.handle(p.decode(raw(p.T_PONG, b"r" * 8, {4: HUB, 6: ping.mid})))
+    assert ev[-1].kind == "lag" and ev[-1].extra["seconds"] < 5  # not 2000
+    assert ev[-1].extra["quiet"] is False
+
+
+def test_lost_pings_expire_even_without_echo():
+    s, ev = make()
+    old = s.outgoing(p.Envelope(p.T_PING))
+    s._ping_sent[old.mid] = (time.monotonic() - 2000, False)
+    s.outgoing(p.Envelope(p.T_PING))
+    s.handle(p.decode(raw(p.T_PONG, b"s" * 8, {4: HUB})))  # hub without echo: oldest still alive
+    assert ev[-1].kind == "lag" and ev[-1].extra["seconds"] < 5
+
+
+def test_pong_for_an_expired_ping_is_ignored():
+    s, ev = make()
+    old = s.outgoing(p.Envelope(p.T_PING))
+    s._ping_sent[old.mid] = (time.monotonic() - 2000, False)
+    n = len(ev)
+    s.handle(p.decode(raw(p.T_PONG, b"t" * 8, {4: HUB, 6: old.mid})))
+    assert len(ev) == n or ev[-1].kind != "lag"
