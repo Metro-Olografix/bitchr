@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4 — 2026-11-29
+
+- Changed: the status bars keep the clock and the version on the right edge, the
+  version on the first bar and the clock right below it on the second; the
+  fields stay on the left. On a narrow terminal the fields are cut, not the
+  clock.
+
 ## 1.0.3 — 2026-11-29
 
 - Fixed: the status bar could show an absurd lag (2054 s seen on 29 Nov). A PING

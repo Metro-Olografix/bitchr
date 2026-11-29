@@ -20,7 +20,7 @@ from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.data_structures import Point
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.layout import HSplit, Layout, Window
+from prompt_toolkit.layout import HSplit, Layout, VSplit, Window
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.layout.processors import BeforeInput
 from prompt_toolkit.styles import Style
@@ -82,8 +82,14 @@ class BitchRApp:
             content=FormattedTextControl(self._screen_text, focusable=False,
                                          get_cursor_position=self._bottom),
             wrap_lines=True, always_hide_cursor=True, style=theme.SCREEN)
-        bar1 = Window(FormattedTextControl(self._status1), height=1, style=theme.STATUS_BAR)
-        bar2 = Window(FormattedTextControl(self._status2), height=1, style=theme.STATUS_BAR)
+        # each bar: the fields on the left, a fixed tag on the right edge
+        # (version above, clock below), as wide as its text
+        bar1 = VSplit([Window(FormattedTextControl(self._status1), height=1),
+                       Window(FormattedTextControl(self._status1_right), height=1,
+                              dont_extend_width=True)], style=theme.STATUS_BAR)
+        bar2 = VSplit([Window(FormattedTextControl(self._status2), height=1),
+                       Window(FormattedTextControl(self._status2_right), height=1,
+                              dont_extend_width=True)], style=theme.STATUS_BAR)
         prompt = Window(BufferControl(self.input, input_processors=[
             BeforeInput(lambda: [(theme.PROMPT, f"[{self.win.label}] ")])]),
             height=1, style=theme.INPUT)
@@ -235,7 +241,7 @@ class BitchRApp:
         s, w = self.session, self.win
         hub = s.welcome.hub if s.welcome else "—"
         hops = self.link.hops if self.link is not None and self.link.hops is not None else "?"
-        out: StyleAndTextTuples = [("", f"[{time.strftime('%H:%M')}] [{s.nick}] ")]
+        out: StyleAndTextTuples = [("", f"[{s.nick}] ")]
         out.append(("", f"[{self.current + 1}:{w.label}"))
         if w.kind == "room" and w.name not in s.joined:
             out.append(("", "(fuori)"))
@@ -273,8 +279,13 @@ class BitchRApp:
             out.append(("", " [non connesso]"))
         if w.scroll:
             out.append(("", " [-- MORE --]"))
-        out.append(("", f"  -bitchr {__version__}-"))
         return out
+
+    def _status1_right(self) -> StyleAndTextTuples:
+        return [("", f" -bitchr {__version__}- ")]
+
+    def _status2_right(self) -> StyleAndTextTuples:
+        return [("", f" [{time.strftime('%H:%M')}] ")]
 
     def _air(self) -> StyleAndTextTuples:
         """[Air 0.84%/1%]: our radio's airtime over the last hour, coloured by margin."""
