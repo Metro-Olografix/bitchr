@@ -242,7 +242,9 @@ class BitchRApp:
         s, w = self.session, self.win
         hub = s.welcome.hub if s.welcome else "—"
         hops = self.link.hops if self.link is not None and self.link.hops is not None else "?"
-        out: StyleAndTextTuples = [("", f"[{s.nick}] ")]
+        # our own mode in the room on screen, as BitchX does: [@NeURo], [+NeURo]
+        mark = s.modes.get(w.name, {}).get(s.key(s.my_hash), "") if w.kind == "room" else ""
+        out: StyleAndTextTuples = [("", f"[{mark}{s.nick}] ")]
         out.append(("", f"[{self.current + 1}:{w.label}"))
         if w.kind == "room" and w.name not in s.joined:
             out.append(("", "(fuori)"))

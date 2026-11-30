@@ -298,3 +298,14 @@ def test_mode_notices_update_the_marks_and_still_show():
     assert "[O/0 N/2 V/0]" in text_of(app._status2())
     hub_notice(s, f"mode for olografix is now: +v bob ({BOB.hex()[:12]}) by neuro", mid=b"m3" * 4)
     assert "[O/0 N/1 V/1]" in text_of(app._status2())
+
+
+def test_own_nick_in_the_bar_carries_our_mode():
+    app, s = make()
+    assert text_of(app._status1()).startswith("[neuro] ")
+    hub_notice(s, f"members in olografix: @neuro ({ME.hex()[:12]}), bob ({BOB.hex()[:12]})")
+    assert text_of(app._status1()).startswith("[@neuro] ")
+    hub_notice(s, f"mode for olografix is now: -o neuro ({ME.hex()[:12]}) by bob", mid=b"m4" * 4)
+    assert text_of(app._status1()).startswith("[neuro] ")
+    app.current = 0  # the status window belongs to no room
+    assert text_of(app._status1()).startswith("[neuro] ")

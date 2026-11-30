@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.7 — 2026-11-30
+
+- Added: the nick at the left of the status bar carries our own mode in the room
+  on screen, `[@NeURo]` as an operator, `[+NeURo]` with voice, plain otherwise,
+  and follows the hub's mode notices.
+
 ## 1.0.6 — 2026-11-30
 
 - Added: room operators and voice are shown, IRC style. `/who` answers with
