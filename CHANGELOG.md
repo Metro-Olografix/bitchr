@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.6 — 2026-11-30
+
+- Added: room operators and voice are shown, IRC style. `/who` answers with
+  `@nick` and `+nick` (rrcd fork), so the [Users] block shows them and the
+  status bar counts them in `[O/ N/ V/]`, which were always 0. The hub's
+  `mode for <room> is now: +o ...` notices keep the marks current; both the
+  fork's format (nick and author) and upstream's (bare hash) are read. In
+  headless mode the `who` event carries `marks`.
+
 ## 1.0.5 — 2026-11-29
 
 - Changed: clock and version swapped on the right edge: the clock on the first

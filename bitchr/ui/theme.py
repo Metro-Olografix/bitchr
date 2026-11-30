@@ -132,9 +132,11 @@ def format_event(ev: Event, my_nick: str) -> Optional[Line]:
     return None
 
 
-def users_block(room: str, people: dict, me_key: str) -> List[Line]:
-    """The BitchX [Users(#room:N)] block, four names per row."""
-    names = sorted({(v or k[:8]) for k, v in people.items()}, key=str.lower)
+def users_block(room: str, people: dict, me_key: str, marks: Optional[dict] = None) -> List[Line]:
+    """The BitchX [Users(#room:N)] block, four names per row, @ops and +voice."""
+    marks = marks or {}
+    names = sorted({marks.get(k, "") + (v or k[:8]) for k, v in people.items()},
+                   key=lambda n: n.lstrip("@+").lower())
     head = stamp() + [(CYAN, "-:- "), (BLUE, "["), (WHITE, "Users"), (BLUE, "("),
                       (GRAY, f"#{room}:{len(names)}"), (BLUE, ")]")]
     rows: List[Line] = [head]

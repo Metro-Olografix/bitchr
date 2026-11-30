@@ -14,7 +14,7 @@ Events (stdout), always with "event" and "ts" (unix seconds):
   notice    room, nick, src, text, id    a NOTICE from a user in a room
   private   nick, src, text, id          a private message to us
   hub       room|null, text              a line from the hub (greeting, replies)
-  who       room, people {prefix: nick}
+  who       room, people {prefix: nick}, marks {prefix: "@" op | "+" voice}
   status    text                         connection progress, radio warnings
   disconnected text
   error     text [, cmd, ref]            from the hub, or about a command
@@ -97,7 +97,7 @@ class Headless:
         elif k == "hub":
             o.update(room=ev.room, text=ev.text)
         elif k == "who":
-            o.update(room=ev.room, people=ev.extra.get("people", {}))
+            o.update(room=ev.room, people=ev.extra.get("people", {}), marks=ev.extra.get("marks", {}))
         elif k == "lag":
             o["seconds"] = round(ev.extra.get("seconds") or 0.0, 3)
         else:  # status, disconnected, error

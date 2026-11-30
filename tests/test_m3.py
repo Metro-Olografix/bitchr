@@ -271,3 +271,30 @@ def test_version_and_clock_sit_on_the_right_edge():
     assert f"-bitchr {__version__}-" not in text_of(app._status2())
     assert re.fullmatch(r"\[\d\d:\d\d\]", text_of(app._status1_right()).strip())
     assert text_of(app._status2_right()).strip() == f"-bitchr {__version__}-"
+
+
+def hub_notice(s, text, mid=b"h" * 8, room="olografix"):
+    s.handle(env(p.T_NOTICE, mid, {4: HUB, 5: room, 6: text}))
+
+
+def test_who_marks_ops_and_voice_in_users_and_status_bar():
+    app, s = make()
+    hub_notice(s, f"members in olografix: @neuro ({ME.hex()[:12]}), +bob ({BOB.hex()[:12]}), "
+                  f"mic (4ddece029796)")
+    assert s.members["olografix"][BOB.hex()[:12]] == "bob"  # the nick without the mark
+    users = " ".join(text_of(l) for l in app.windows[1].lines)
+    assert "@neuro" in users and "+bob" in users and " mic" in users
+    assert "[O/1 N/1 V/1]" in text_of(app._status2())
+
+
+def test_mode_notices_update_the_marks_and_still_show():
+    app, s = make()
+    hub_notice(s, f"members in olografix: neuro ({ME.hex()[:12]}), bob ({BOB.hex()[:12]})")
+    assert "[O/0 N/2 V/0]" in text_of(app._status2())
+    hub_notice(s, f"mode for olografix is now: +o bob ({BOB.hex()[:12]}) by neuro", mid=b"m1" * 4)
+    assert "[O/1 N/1 V/0]" in text_of(app._status2())
+    assert any("+o bob" in text_of(l) and "by neuro" in text_of(l) for l in app.windows[1].lines)
+    hub_notice(s, f"mode for olografix is now: -o {BOB.hex()[:12]}", mid=b"m2" * 4)  # upstream format
+    assert "[O/0 N/2 V/0]" in text_of(app._status2())
+    hub_notice(s, f"mode for olografix is now: +v bob ({BOB.hex()[:12]}) by neuro", mid=b"m3" * 4)
+    assert "[O/0 N/1 V/1]" in text_of(app._status2())

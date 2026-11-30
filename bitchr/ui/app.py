@@ -193,7 +193,8 @@ class BitchRApp:
                 self._here(theme.format_event(Event("info", text=f"lag fino all'hub: {self.lag:.2f} s"), nick))
         elif k == "who":
             i = self._find("room", ev.room) if ev.room else None
-            for line in theme.users_block(ev.room or self.win.name, ev.extra.get("people", {}), ""):
+            for line in theme.users_block(ev.room or self.win.name, ev.extra.get("people", {}), "",
+                                          ev.extra.get("marks")):
                 self._to(self.current if i is None else i, line)
         elif k == "joined_self":
             i = self._room_window(ev.room)
@@ -269,7 +270,10 @@ class BitchRApp:
             lag = self.link.rtt
         lag_s = f"{lag:.1f}s" if isinstance(lag, (int, float)) else "?"
         used = len(self.input.text.encode("utf-8"))
-        out: StyleAndTextTuples = [("", f"[O/0 N/{len(people)} V/0] [Lag {lag_s}] ")]
+        marks = s.modes.get(w.name, {}) if w.kind == "room" else {}
+        ops = sum(1 for k in people if marks.get(k) == "@")
+        voiced = sum(1 for k in people if marks.get(k) == "+")
+        out: StyleAndTextTuples = [("", f"[O/{ops} N/{len(people) - ops - voiced} V/{voiced}] [Lag {lag_s}] ")]
         out += self._air()
         cost = self._cost(self.input.text) if self.input.text else None
         out.append(("", f"[Byte {used}/{s.max_body()}" + (f" ~{cost:.1f}s" if cost is not None else "") + "]"))

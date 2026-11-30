@@ -25,7 +25,11 @@ RESOURCE_PENDING_MAX = 8
 PING_MAX_AGE = 120.0  # s: a PING still unanswered by then was lost (the link gives up at 60 s)
 RATE_MARGIN = 0.8  # stay under the hub's own limit: an ERROR costs a packet too
 WHO_RE = re.compile(r"^members in (?P<room>\S+): (?P<list>.*)$")
-WHO_ITEM_RE = re.compile(r"(?P<nick>[^,()]+?) \((?P<hash>[0-9a-f]{6,32})\)")
+WHO_ITEM_RE = re.compile(r"\s*(?P<mark>[@+]?)(?P<nick>[^,()]+?) \((?P<hash>[0-9a-f]{6,32})\)")
+# our rrcd fork: "mode for olografix is now: +o mic (4ddece029796) by NeURo";
+# upstream rrcd says only "... is now: +o 4ddece029796"
+MODE_RE = re.compile(r"^mode for (?P<room>\S+) is now: (?P<flag>[+-][ov]) "
+                     r"(?:(?P<nick>[^()]+?) \()?(?P<hash>[0-9a-f]{12})\)?(?: by (?P<by>.+))?$")
 
 
 def short(h: Optional[bytes], n: int = 8) -> str:
@@ -57,6 +61,8 @@ class Session:
         self.parting: Set[str] = set()
         # room -> {hash prefix (12 hex) -> nick or None}
         self.members: Dict[str, Dict[str, Optional[str]]] = {}
+        # room -> {hash prefix -> "@" operator / "+" voice}, from /who and mode notices
+        self.modes: Dict[str, Dict[str, str]] = {}
         self.nicks: Dict[str, str] = {}  # hash prefix -> last nick seen
         # nick (lower case) -> full identity hash, for private notices; /who
         # gives only a 12-hex prefix, so only people seen speaking or joining
@@ -105,6 +111,7 @@ class Session:
         self.joined.clear()
         self.parting.clear()
         self.members.clear()
+        self.modes.clear()
 
     # ── outgoing ─────────────────────────────────────────────────────────
 
@@ -281,15 +288,29 @@ class Session:
             m = WHO_RE.match(text)
             if m:
                 room = p.normalize_room(m.group("room"))
-                people = {it.group("hash")[:12]: it.group("nick").strip()
-                          for it in WHO_ITEM_RE.finditer(m.group("list"))}
+                items = list(WHO_ITEM_RE.finditer(m.group("list")))
+                people = {it.group("hash")[:12]: it.group("nick").strip() for it in items}
+                marks = {it.group("hash")[:12]: it.group("mark") for it in items if it.group("mark")}
                 for k, v in people.items():
                     self.nicks[k] = v
                 if room in self.joined:
                     self.members[room] = dict(people)
                     self.members[room][self.key(self.my_hash)] = self.nick
-                self.emit(Event("who", room=room, extra={"people": people}))
+                    self.modes[room] = dict(marks)
+                self.emit(Event("who", room=room, extra={"people": people, "marks": marks}))
                 return
+            m = MODE_RE.match(text)
+            if m:
+                room = p.normalize_room(m.group("room"))
+                k, flag = m.group("hash"), m.group("flag")
+                marks = self.modes.setdefault(room, {})
+                if flag == "+o":
+                    marks[k] = "@"
+                elif flag == "+v":
+                    marks.setdefault(k, "+")  # an operator stays "@"
+                elif marks.get(k) == ("@" if flag == "-o" else "+"):
+                    marks.pop(k)
+                # and the line still shows, as any hub notice
             self._emit_hub_lines(raw, env.room)  # /stats and friends come with newlines
             return
         self.emit(Event("notice", room=p.normalize_room(env.room or "") or None,

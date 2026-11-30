@@ -1,3 +1,3 @@
 """BitchR: a terminal client for Reticulum Relay Chat, a tribute to BitchX."""
 
-__version__ = "1.0.5"
+__version__ = "1.0.6"
