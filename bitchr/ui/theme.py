@@ -1,8 +1,13 @@
 """How every kind of event looks on screen, in the BitchX tradition.
 
-Only the 16 standard ANSI colours are used, so it looks the same in
-Terminal.app, iTerm, the Linux console and over SSH. A line is a list of
-prompt_toolkit (style, text) fragments.
+Text uses the 16 standard ANSI colours, so it follows the terminal's palette.
+The status bars do not: they use exact colours (the classic BitchX dark blue
+with white text). A palette may turn "blue" into a pastel and "white" into a
+pale grey (Catppuccin, Solarized...), and the bars became unreadable.
+prompt_toolkit maps exact colours to the fixed 6x6x6 cube of the 256-colour
+table, never to the 16 colours a theme redefines; on a 16-colour terminal
+(the Linux console) they fall back to the nearest ANSI colour. A line is a
+list of prompt_toolkit (style, text) fragments.
 """
 
 from __future__ import annotations
@@ -27,10 +32,11 @@ MAGENTA = "fg:ansibrightmagenta"
 RED = "fg:ansibrightred"
 HILITE = "bg:ansiyellow fg:ansiblack"
 
-STATUS_BAR = "bg:ansiblue fg:ansiwhite"
-ACT_MENTION = "bg:ansiblue fg:ansibrightyellow bold"
-AIR_WARN = "bg:ansiblue fg:ansibrightyellow bold"
-AIR_BAD = "bg:ansired fg:ansiwhite bold"
+BAR_BG = "bg:#0000af"
+STATUS_BAR = f"{BAR_BG} fg:#ffffff"
+ACT_MENTION = f"{BAR_BG} fg:#ffff00 bold"
+AIR_WARN = f"{BAR_BG} fg:#ffff00 bold"
+AIR_BAD = "bg:#af0000 fg:#ffffff bold"
 INPUT = "fg:ansiwhite"
 PROMPT = "fg:ansibrightcyan"
 SCREEN = "bg:ansiblack fg:ansigray"

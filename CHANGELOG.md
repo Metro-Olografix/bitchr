@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.8 — 2026-12-01
+
+- Fixed: the status bars were unreadable with pastel terminal themes (seen
+  in kitty with Catppuccin Mocha): `bg:ansiblue fg:ansiwhite` asks for the
+  palette's blue and white, which there are a light blue and a pale grey.
+  The bars, the mention marks and the airtime warnings now use exact colours,
+  the classic BitchX dark blue with white and yellow text, the same in every
+  palette. A theme file can still override them.
+
 ## 1.0.7 — 2026-11-30
 
 - Added: the nick at the left of the status bar carries our own mode in the room

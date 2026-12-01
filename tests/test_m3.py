@@ -309,3 +309,23 @@ def test_own_nick_in_the_bar_carries_our_mode():
     assert text_of(app._status1()).startswith("[neuro] ")
     app.current = 0  # the status window belongs to no room
     assert text_of(app._status1()).startswith("[neuro] ")
+
+
+def test_status_bars_do_not_depend_on_the_terminal_palette():
+    """1.0.8: with Catppuccin "ansiblue" is a pastel and "ansiwhite" a pale grey,
+    and the bars were unreadable. Exact colours land in the fixed 256-colour cube."""
+    import io
+
+    from prompt_toolkit.output.color_depth import ColorDepth
+    from prompt_toolkit.output.vt100 import Vt100_Output
+    from prompt_toolkit.styles import Style
+
+    for name in ("STATUS_BAR", "ACT_MENTION", "AIR_WARN", "AIR_BAD"):
+        assert "ansi" not in getattr(theme, name), name
+    buf = io.StringIO()
+    out = Vt100_Output(buf, lambda: None, term="xterm-256color")
+    out.set_attributes(Style.from_dict({"x": theme.STATUS_BAR}).get_attrs_for_style_str("class:x"),
+                       ColorDepth.DEPTH_8_BIT)
+    out.flush()
+    codes = buf.getvalue()
+    assert "48;5;19" in codes and "38;5;231" in codes   # cube colours, not 0-15

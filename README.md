@@ -82,6 +82,10 @@ status_bar = "bg:ansired fg:ansiwhite"
 hilite = "bg:ansimagenta fg:ansiblack"
 ```
 
+Text follows the terminal's palette; the status bars use exact colours
+(BitchX dark blue, white text), so they stay readable with pastel themes
+such as Catppuccin.
+
 ## Windows and keys
 
 Window 1 is the hub; every room and every private chat gets its own window.
