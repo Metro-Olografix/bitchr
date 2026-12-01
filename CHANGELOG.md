@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.2 — 2026-12-01
+
+- Changed: 25 BitchX logos instead of 32. Left out the copies of others
+  (32 = 19, 27 = 09, 30 = 11, 26 = 08, 31 = 12 save a few colours) and two
+  copies whose backslashes were lost or doubled (25 of 04, 20 of 05). The
+  other logos keep their numbers, so `bx:<n>` settings still work; 10 and 28
+  stay both, they draw the R differently.
+
 ## 1.1.1 — 2026-12-01
 
 - Changed: BitchR starts on the status window, with the logo and the

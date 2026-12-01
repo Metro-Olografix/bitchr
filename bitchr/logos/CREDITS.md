@@ -17,7 +17,9 @@ them and `logo = "bx:<name>"` or `/logo <name>` picks one.
   (`source/art.c`). `01` keeps BitchX's greetings to its contributors.
 
 Source: <https://github.com/BitchX/BitchX1.3>. The files are kept as kNt made
-them, variants included.
+them. Of the 32 he sent, 7 were left out in 1.1.2 as copies of others
+(19, 09, 11, 08, 12) or copies that had lost or doubled the backslashes
+(04, 05): 20, 25, 26, 27, 30, 31, 32. The numbers of the others did not change.
 
 ## Licence
 

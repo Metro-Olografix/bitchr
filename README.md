@@ -88,12 +88,12 @@ such as Catppuccin.
 
 ## Logos
 
-As BitchX did, BitchR greets you with a different logo at every start. The 32
+As BitchX did, BitchR greets you with a different logo at every start. The 25
 logos are BitchX's own ANSI and ASCII art, redrawn to read "BitchR" by kNt
 (shapeless); BitchR picks one at random among those that fit the terminal
 together with the status bars, and falls back to its own logo when none does.
 
-![The 32 BitchX logos as BitchR draws them](docs/logos.png)
+![The 25 BitchX logos as BitchR draws them](docs/logos.png)
 
 - `bitchr --logos` lists them with their size;
 - `logo = "bx:22"` or `logo = "bx:lutkax"` in `[ui]` always shows that one

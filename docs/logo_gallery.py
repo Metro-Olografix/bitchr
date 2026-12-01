@@ -1,7 +1,7 @@
 """The BitchX logos as BitchR draws them, in one HTML page (for docs/logos.png).
 
     python docs/logo_gallery.py docs/logos.html
-    chromium --headless --hide-scrollbars --window-size=1720,2330 \
+    chromium --headless --hide-scrollbars --window-size=1720,1705 \
         --screenshot=docs/logos.png file://$PWD/docs/logos.html
 
 Each logo goes through bitchr.ui.logo, the code used at start, in an 80x25

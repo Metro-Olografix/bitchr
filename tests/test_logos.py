@@ -12,7 +12,7 @@ from test_m3 import make, text_of
 
 def test_all_bundled_logos_load_and_fit_80_columns():
     paths = L.bx_logos()
-    assert len(paths) == 32
+    assert len(paths) == 25
     for path in paths:
         lines = L.ansi_file(path)
         w, h = L.size(lines)
@@ -79,4 +79,4 @@ def test_logos_flag_lists_them_without_a_hub(capsys, tmp_path):
         _args(["--config", str(tmp_path / "none.toml"), "--logos"])
     assert e.value.code == 0
     out = capsys.readouterr().out
-    assert "22-lutkax" in out and 'logo = "bx:22"' in out and out.count("\n") >= 33
+    assert "22-lutkax" in out and 'logo = "bx:22"' in out and out.count("\n") >= len(L.bx_logos()) + 2
