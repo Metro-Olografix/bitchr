@@ -79,6 +79,7 @@ def make_app():
     s.welcome = p.Welcome(hub="RRC", max_msg_body_bytes=20)
     app = BitchRApp(s, ["olografix"])
     app.link = FakeLink()
+    app.focus(1)  # already in the room, as after the hub's JOINED
     return app
 
 

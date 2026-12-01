@@ -329,3 +329,31 @@ def test_status_bars_do_not_depend_on_the_terminal_palette():
     out.flush()
     codes = buf.getvalue()
     assert "48;5;19" in codes and "38;5;231" in codes   # cube colours, not 0-15
+
+
+def _app_before_join(rooms=("olografix", "romhack")):
+    from bitchr.ui.app import BitchRApp
+    s = Session(ME, "neuro", lambda e: None)
+    app = BitchRApp(s, list(rooms), logo="none", bell=False)
+    s.emit = app._on_event
+    app.link = FakeLink(s)
+    s.handle(env(p.T_WELCOME, b"w" * 8, {4: HUB, 6: {0: "RRC", 1: "0.3.2", 2: {2: True}, 3: {2: 350}}}))
+    return app, s
+
+
+def test_start_on_the_status_window_until_the_hub_confirms_the_room():
+    """1.1.1: the logo and the connection lines stay on screen until the join."""
+    app, s = _app_before_join()
+    assert app.current == 0
+    s.handle(env(p.T_JOINED, b"jolograf", {5: "olografix"}))
+    assert app.current == 1 and app.win.name == "olografix"
+    app.focus(0)
+    s.handle(env(p.T_JOINED, b"jagain00", {5: "olografix"}))  # a reconnect does not move us
+    assert app.current == 0
+
+
+def test_no_jump_if_the_user_already_moved():
+    app, s = _app_before_join()
+    app.focus(2)  # went to #romhack while connecting
+    s.handle(env(p.T_JOINED, b"jolograf", {5: "olografix"}))
+    assert app.current == 2

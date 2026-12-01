@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1 — 2026-12-01
+
+- Changed: BitchR starts on the status window, with the logo and the
+  connection lines, and moves to the first room only when the hub confirms
+  the join; before, it opened on the room window at once and the logo was
+  never seen. If you already moved to another window it leaves you there,
+  and a reconnect never moves you.
+
 ## 1.1.0 — 2026-12-01
 
 - Added: the BitchX logos. The 32 ANSI and ASCII start-up logos of BitchX,

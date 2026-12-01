@@ -77,7 +77,11 @@ class BitchRApp:
             self.windows[0].lines.append(line)
         for room in rooms:
             self._room_window(p.normalize_room(room))
-        self.current = 1 if len(self.windows) > 1 else 0
+        # Start on the status window, with the logo and the connection lines;
+        # move to the first room only when the hub confirms the join, and only
+        # if the user is still there (1.1.1).
+        self.current = 0
+        self._focus_at_start: Optional[str] = p.normalize_room(rooms[0]) if rooms else None
 
         self.input = Buffer(multiline=False, accept_handler=self._accept)
         screen = Window(
@@ -204,6 +208,10 @@ class BitchRApp:
             if self._focus_on_join == ev.room:
                 self._focus_on_join = None
                 self.focus(i)
+            if self._focus_at_start == ev.room:
+                self._focus_at_start = None  # only the first join, not after reconnects
+                if self.current == 0:
+                    self.focus(i)
             if self.link is not None:
                 # with include_joined_member_list off the hub sends no names: ask once
                 self.link.send(p.Envelope(p.T_MSG, room=ev.room, body=f"/who {ev.room}"))

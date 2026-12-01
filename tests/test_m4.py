@@ -123,6 +123,7 @@ def make(air):
     s.joined.add("olografix")
     app = BitchRApp(s, ["olografix"], logo="none", bell=False)
     app.link = FakeLink(s)
+    app.focus(1)  # already in the room, as after the hub's JOINED
     app.radio = mon()
     app.radio.update(RadioState(interface="RNodeInterface[HeltecV3]", short_name="HeltecV3", radio=True,
                                 bitrate=3125.0, airtime_long=air, ts=time.monotonic()))
