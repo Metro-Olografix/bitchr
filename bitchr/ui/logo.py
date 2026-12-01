@@ -1,8 +1,10 @@
-"""The BitchR start-up logo, 16 ANSI colours.
+"""The start-up logos.
 
-Two sizes: the classic 46 columns for 80-column terminals, and a wide one
-(92 columns, 11 rows) for today's terminals. "Bitch" fades from white to blue,
-row by row; the R, the new letter, is red.
+By default a BitchX logo at random (see "BitchX logos" below). BitchR's own
+logo, 16 ANSI colours, comes in two sizes: the classic 46 columns for
+80-column terminals, and a wide one (92 columns, 11 rows) for today's
+terminals. "Bitch" fades from white to blue, row by row; the R, the new
+letter, is red.
 
 The wide logo is not drawn by hand: it is the classic logo's filled pixels
 doubled in both directions, with the shadow recomputed by the same rule as the
@@ -13,7 +15,9 @@ the classic logo exactly, so both sizes are the same design.
 
 from __future__ import annotations
 
-from typing import List, Tuple
+import random
+from pathlib import Path
+from typing import List, Optional, Tuple
 
 from .. import __version__
 
@@ -119,26 +123,49 @@ def logo_lines(columns: int = 80) -> List[Line]:
     return lines
 
 
-def load_logo(spec: str, columns: int) -> List[Line]:
-    """The start-up logo from the [ui] logo setting.
+# ── BitchX logos ─────────────────────────────────────────────────────────
+# The original BitchX start-up art (source/art.c and doc/misc/*.ans of BitchX,
+# BSD licence, see logos/CREDITS.md), redrawn to read "BitchR" by kNt
+# (shapeless). As in BitchX, one is picked at random at every start.
 
-    "auto" (default), "classic", "wide", "none", or the path of a text file
-    whose ANSI colour codes are kept (other escape codes are dropped).
-    """
-    if spec in ("", "auto"):
-        return logo_lines(columns)
-    if spec == "classic":
-        return logo_lines(80)
-    if spec == "wide":
-        return logo_lines(WIDE_MIN_COLUMNS)
-    if spec == "none":
-        return []
-    import os
+LOGO_DIR = Path(__file__).resolve().parent.parent / "logos"
+SCREEN_RESERVED = 3   # rows taken by the two status bars and the prompt
+CAPTION_ROWS = 1      # the line under a BitchX logo
 
+
+def bx_logos() -> List[Path]:
+    """The bundled BitchX logos, in file order."""
+    return sorted(p for p in LOGO_DIR.glob("*-BitchR.*") if p.suffix in (".ans", ".asc"))
+
+
+def bx_name(path: Path) -> str:
+    """'22-lutkax-BitchR.ans' -> '22-lutkax'."""
+    return path.stem[: -len("-BitchR")] if path.stem.endswith("-BitchR") else path.stem
+
+
+def find_bx(name: str) -> Path:
+    """A bundled logo by number ('22'), by full name ('22-lutkax') or by a
+    unique part of it ('lutkax', 'pandur'). ValueError if none or ambiguous."""
+    key = name.strip().lower()
+    logos = bx_logos()
+    if key.isdigit():
+        hits = [p for p in logos if bx_name(p).split("-")[0] == key.zfill(2)]
+    else:
+        hits = [p for p in logos if bx_name(p).lower() == key] or \
+               [p for p in logos if key in bx_name(p).lower()]
+    if len(hits) != 1:
+        what = "no logo" if not hits else f"{len(hits)} logos ({', '.join(bx_name(p) for p in hits)})"
+        raise ValueError(f"{what} match '{name}': bitchr --logos lists them")
+    return hits[0]
+
+
+def ansi_file(path) -> List[Line]:
+    """A text file as lines of fragments; ANSI colour codes are kept, other
+    escape codes dropped, Windows line ends accepted."""
     from prompt_toolkit.formatted_text import ANSI, to_formatted_text
 
-    with open(os.path.expanduser(spec), encoding="utf-8", errors="replace") as f:
-        text = f.read(64 * 1024)
+    with open(path, encoding="utf-8", errors="replace") as f:
+        text = f.read(64 * 1024).replace("\r\n", "\n")
     lines: List[Line] = [[]]
     for style, chunk in to_formatted_text(ANSI(text)):
         parts = chunk.split("\n")
@@ -154,3 +181,58 @@ def load_logo(spec: str, columns: int) -> List[Line]:
     while lines and not lines[-1]:
         lines.pop()
     return lines[:60]
+
+
+def size(lines: List[Line]) -> Tuple[int, int]:
+    """(columns, rows) a logo takes on screen, trailing blanks excluded."""
+    width = max((len("".join(t for _, t in ln).rstrip()) for ln in lines), default=0)
+    return width, len(lines)
+
+
+def _caption(name: str) -> Line:
+    return [("fg:ansibrightblack", f"BitchR v{__version__} · Reticulum Relay Chat · logo "),
+            ("fg:ansiwhite", name), ("fg:ansibrightblack", ": BitchX art, adapted by kNt")]
+
+
+def bx_logo(path: Path) -> List[Line]:
+    """A bundled logo with its caption line."""
+    return ansi_file(path) + [_caption(bx_name(path))]
+
+
+def fits(path: Path, columns: int, rows: int) -> bool:
+    w, h = size(ansi_file(path))
+    return w <= columns and h + CAPTION_ROWS <= rows - SCREEN_RESERVED
+
+
+def random_logo(columns: int, rows: int, rng: Optional[random.Random] = None) -> List[Line]:
+    """A random BitchX logo that fits a `columns` x `rows` terminal with the
+    status bars and the prompt; BitchR's own logo if none does."""
+    choices = [p for p in bx_logos() if fits(p, columns, rows)]
+    if not choices:
+        return logo_lines(columns)
+    return bx_logo((rng or random).choice(choices))
+
+
+def load_logo(spec: str, columns: int, rows: int = 24) -> List[Line]:
+    """The start-up logo from the [ui] logo setting.
+
+    "random" (default: a BitchX logo that fits the terminal), "bx:<name>" (one
+    of them by number or name), "auto" (BitchR's own, wide from 100 columns),
+    "classic", "wide", "none", or the path of a text file whose ANSI colour
+    codes are kept (other escape codes are dropped).
+    """
+    if spec in ("", "random"):
+        return random_logo(columns, rows)
+    if spec.startswith("bx:"):
+        return bx_logo(find_bx(spec[3:]))
+    if spec == "auto":
+        return logo_lines(columns)
+    if spec == "classic":
+        return logo_lines(80)
+    if spec == "wide":
+        return logo_lines(WIDE_MIN_COLUMNS)
+    if spec == "none":
+        return []
+    import os
+
+    return ansi_file(os.path.expanduser(spec))

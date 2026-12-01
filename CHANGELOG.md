@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0 — 2026-12-01
+
+- Added: the BitchX logos. The 32 ANSI and ASCII start-up logos of BitchX,
+  redrawn to read "BitchR" by kNt (shapeless), ship in `bitchr/logos/`.
+  As in BitchX, one is shown at random at every start (`logo = "random"`,
+  the new default), only among those that fit the terminal with the status
+  bars and the prompt; BitchR's own logo when none fits. A caption under it
+  gives the version and the logo's name.
+- Added: `logo = "bx:<name>"` (by number, name or a unique part of it),
+  `bitchr --logos` to list them, `/logo [name]` to show one in the current
+  window.
+- Added: `bitchr/logos/CREDITS.md` with their origin (BitchX `source/art.c`
+  and `doc/misc/`) and BitchX's BSD licence notice, which they keep; README
+  section with a picture of all of them (`docs/logo_gallery.py`).
+- Changed: an ANSI logo file with Windows line ends is read correctly.
+
 ## 1.0.8 — 2026-12-01
 
 - Fixed: the status bars were unreadable with pastel terminal themes (seen

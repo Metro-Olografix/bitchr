@@ -30,7 +30,7 @@ from ..rrc import protocol as p
 from ..rrc.radio import LEGAL_LIMIT, airtime_seconds
 from ..rrc.session import Event, Session
 from . import theme
-from .logo import load_logo
+from .logo import bx_logo, find_bx, load_logo, random_logo
 from .windows import ChatWindow
 
 HELP = [
@@ -48,6 +48,7 @@ HELP = [
     "/nick <nuovo>          cambia nick",
     "/window <n>            va alla finestra n (anche Alt+1…9, Ctrl-N, Ctrl-P)",
     "/ping, /clear, /quit   lag, pulisce lo schermo, esce",
+    "/logo [nome]           un logo di BitchX, a caso o per nome (bitchr --logos li elenca)",
     "/coda [svuota|forza]   messaggi trattenuti per il duty cycle della radio",
     "/<altro> ...           qualsiasi altro comando va all'hub (/list, /stats...)",
     "PageUp/PageDown scorrono, Tab completa i nick, Ctrl-L ridisegna",
@@ -58,7 +59,7 @@ ACTIVITY = {"msg", "action", "notice", "direct_notice"}
 
 
 class BitchRApp:
-    def __init__(self, session: Session, rooms: List[str], logo: str = "auto", bell: bool = True) -> None:
+    def __init__(self, session: Session, rooms: List[str], logo: str = "random", bell: bool = True) -> None:
         self.session = session
         self.link = None  # HubLink, set by the caller before run()
         self.radio = None  # RadioMonitor, optional
@@ -71,7 +72,8 @@ class BitchRApp:
         self._tab: Optional[dict] = None
 
         self.windows: List[ChatWindow] = [ChatWindow("status", "status")]
-        for line in load_logo(logo, shutil.get_terminal_size((80, 24)).columns):
+        term = shutil.get_terminal_size((80, 24))
+        for line in load_logo(logo, term.columns, term.lines):
             self.windows[0].lines.append(line)
         for room in rooms:
             self._room_window(p.normalize_room(room))
@@ -404,6 +406,22 @@ class BitchRApp:
             self.handle_input(text)
         return False  # clear the line
 
+    def _show_logo(self, name: str) -> None:
+        """/logo [name]: a BitchX logo in the current window, as at start."""
+        if name:
+            try:
+                lines = bx_logo(find_bx(name))
+            except ValueError as e:
+                self._error(str(e))
+                return
+        else:
+            term = shutil.get_terminal_size((80, 24))
+            lines = random_logo(term.columns, term.lines)
+        w = self.win
+        for line in lines:
+            w.add(line)
+        w.scroll = 0
+
     def _error(self, text: str) -> None:
         self._here(theme.format_event(Event("error", text=text), self.session.nick))
 
@@ -439,6 +457,8 @@ class BitchRApp:
         elif cmd == "help":
             for h in HELP:
                 self._info(h)
+        elif cmd == "logo":
+            self._show_logo(rest)
         elif cmd in ("window", "win", "w"):
             if rest.isdigit():
                 self.focus(int(rest) - 1)

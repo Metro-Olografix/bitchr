@@ -60,7 +60,7 @@ configdir = "~/.reticulum"                 # the shared instance's config direct
 identity = "~/.bitchr/identity"
 
 [ui]
-logo = "auto"      # auto (wide from 100 columns), classic, wide, none, or a file with ANSI colours
+logo = "random"    # a BitchX logo at every start (see Logos), bx:<name>, auto, classic, wide, none, or a file
 theme = "~/.bitchr/theme.toml"
 bell = true        # on mentions and private messages
 
@@ -85,6 +85,25 @@ hilite = "bg:ansimagenta fg:ansiblack"
 Text follows the terminal's palette; the status bars use exact colours
 (BitchX dark blue, white text), so they stay readable with pastel themes
 such as Catppuccin.
+
+## Logos
+
+As BitchX did, BitchR greets you with a different logo at every start. The 32
+logos are BitchX's own ANSI and ASCII art, redrawn to read "BitchR" by kNt
+(shapeless); BitchR picks one at random among those that fit the terminal
+together with the status bars, and falls back to its own logo when none does.
+
+![The 32 BitchX logos as BitchR draws them](docs/logos.png)
+
+- `bitchr --logos` lists them with their size;
+- `logo = "bx:22"` or `logo = "bx:lutkax"` in `[ui]` always shows that one
+  (number, name, or a unique part of it);
+- `/logo` shows another random one in the current window, `/logo pandur` a given one;
+- `logo = "auto"` brings back BitchR's own logo, `logo = "none"` shows nothing.
+
+The logos keep BitchX's BSD licence: see
+[bitchr/logos/CREDITS.md](bitchr/logos/CREDITS.md). The picture is made by
+`docs/logo_gallery.py`.
 
 ## Windows and keys
 
@@ -113,6 +132,7 @@ Alt: use Esc then the digit, or enable "Use Option as Meta key".
 | `/topic [text]` · `/who` · `/names` | the room |
 | `/kick` `/op` `/deop` `/voice` `/devoice` `/ban` `/invite <nick>` · `/mode <flags>` | moderation; the current room is added, or write `#room` first |
 | `/nick <new>` · `/window <n>` · `/ping` · `/clear` · `/help` · `/quit` | |
+| `/logo [name]` | a BitchX logo, random or by name (see [Logos](#logos)) |
 | `/coda` · `/coda forza` · `/coda svuota` | messages held for the duty cycle (list, send now, drop) |
 | `/<anything else>` | sent to the hub as a command (`/list`, `/stats`, `/kline`...) |
 
@@ -210,5 +230,7 @@ MIT, see [LICENSE](LICENSE). Written by Stefano Chiccarelli (NeURo) for the
 Metro Olografix Reticulum network.
 
 BitchX, by panasync and friends, was the ircII client of a generation of IRC
-users; BitchR borrows its spirit and its colours, not its code or its artwork.
+users; BitchR borrows its spirit and its colours, not its code. Its start-up
+logos are BitchX's own art, redrawn as BitchR by kNt (shapeless), and keep
+BitchX's BSD licence ([bitchr/logos/CREDITS.md](bitchr/logos/CREDITS.md)).
 RRC is by kc1awv; Reticulum by Mark Qvist.

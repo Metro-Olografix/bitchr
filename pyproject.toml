@@ -35,5 +35,8 @@ bitchr = "bitchr.cli:main"
 [tool.setuptools]
 packages = ["bitchr", "bitchr.rrc", "bitchr.ui"]
 
+[tool.setuptools.package-data]
+bitchr = ["logos/*.ans", "logos/*.asc", "logos/CREDITS.md"]
+
 [tool.setuptools.dynamic]
 version = { attr = "bitchr.__version__" }

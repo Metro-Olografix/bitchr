@@ -29,9 +29,11 @@ TEMPLATE = """\
 # identity = "~/.bitchr/identity"
 
 [ui]
-# logo: "auto" (wide from 100 columns), "classic", "wide", "none",
-# or the path of a text file (ANSI colour codes allowed)
-# logo = "auto"
+# logo: "random" (a BitchX logo that fits the terminal, a new one at every
+# start), "bx:<name>" (one of them, see bitchr --logos), "auto" (BitchR's own,
+# wide from 100 columns), "classic", "wide", "none", or the path of a text
+# file (ANSI colour codes allowed)
+# logo = "random"
 # theme: path of a TOML file with a [colors] table, see README
 # theme = "~/.bitchr/theme.toml"
 # ring the terminal bell on mentions and private messages
@@ -54,7 +56,7 @@ class Config:
     rooms: List[str] = field(default_factory=list)
     configdir: Optional[str] = None
     identity: str = os.path.join(HOME, "identity")
-    logo: str = "auto"
+    logo: str = "random"
     theme: Optional[str] = None
     bell: bool = True
     max_airtime: float = 0.0  # 0 = measure and warn, never hold messages
@@ -89,7 +91,7 @@ def load(path: str = CONFIG_PATH, write_template: bool = True) -> Config:
     cfg.rooms = rooms
     cfg.configdir = _str(server.get("configdir"), "server.configdir")
     cfg.identity = _str(server.get("identity"), "server.identity") or cfg.identity
-    cfg.logo = _str(ui.get("logo"), "ui.logo") or "auto"
+    cfg.logo = _str(ui.get("logo"), "ui.logo") or "random"
     cfg.theme = _str(ui.get("theme"), "ui.theme")
     bell = ui.get("bell", True)
     if not isinstance(bell, bool):

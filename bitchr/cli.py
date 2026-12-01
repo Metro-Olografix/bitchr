@@ -21,8 +21,13 @@ def _args(argv=None):
     ap.add_argument("--config", default=conf.CONFIG_PATH, help=f"config file (default {conf.CONFIG_PATH})")
     ap.add_argument("--headless", action="store_true",
                     help="no screen: JSON events on stdout, JSON commands on stdin (see bitchr/headless.py)")
+    ap.add_argument("--logos", action="store_true",
+                    help="list the BitchX logos (for [ui] logo = \"bx:<name>\" and /logo) and exit")
     ap.add_argument("--version", action="version", version=f"bitchr {__version__}")
     a = ap.parse_args(argv)
+    if a.logos:
+        _list_logos()
+        raise SystemExit(0)
     try:
         cfg = conf.load(os.path.expanduser(a.config))
     except (OSError, ValueError) as e:
@@ -42,6 +47,16 @@ def _args(argv=None):
     a.identity = conf.expand(a.identity or cfg.identity)
     a.cfg = cfg
     return a
+
+
+def _list_logos() -> None:
+    from .ui.logo import ansi_file, bx_logos, bx_name, size
+
+    print("BitchX logos, redrawn as BitchR by kNt (credits: bitchr/logos/CREDITS.md)")
+    for path in bx_logos():
+        w, h = size(ansi_file(path))
+        print(f"  {bx_name(path):26} {w:3}x{h:<3} logo = \"bx:{bx_name(path).split('-')[0]}\"")
+    print("Default: logo = \"random\", one that fits the terminal at every start.")
 
 
 def main(argv=None) -> None:
@@ -81,7 +96,7 @@ def main(argv=None) -> None:
     session = Session(identity.hash, a.nick, lambda ev: ui.post(ev))
     try:
         ui = BitchRApp(session, [p.normalize_room(r) for r in a.rooms], logo=a.cfg.logo, bell=a.cfg.bell)
-    except OSError as e:
+    except (OSError, ValueError) as e:
         print(f"bitchr: logo: {e}", file=sys.stderr)
         raise SystemExit(2) from None
     link = HubLink(RNS, identity, a.hub_hash, session, ui.post, rooms=ui.rooms)
