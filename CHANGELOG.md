@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.3 — 2026-12-02
+
+- Added: kick and ban announced by the rrcd fork to the whole room
+  ("mic (4ddece029796) was kicked from olografix by NeURo: reason", also
+  "was banned from" and "was unbanned from") take the person out of the
+  [Users] list and of the `[O/ N/ V/]` counts; the line shows as any hub
+  notice.
+- Note: `/stats` gave no answer because its reply, about 680 bytes, did not
+  fit one packet on a LoRa link (431) and the hub dropped it. Fixed in the
+  rrcd fork, which now splits long notices; nothing changes in BitchR.
+
 ## 1.1.2 — 2026-12-01
 
 - Changed: 25 BitchX logos instead of 32. Left out the copies of others

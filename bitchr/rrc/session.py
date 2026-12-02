@@ -30,6 +30,11 @@ WHO_ITEM_RE = re.compile(r"\s*(?P<mark>[@+]?)(?P<nick>[^,()]+?) \((?P<hash>[0-9a
 # upstream rrcd says only "... is now: +o 4ddece029796"
 MODE_RE = re.compile(r"^mode for (?P<room>\S+) is now: (?P<flag>[+-][ov]) "
                      r"(?:(?P<nick>[^()]+?) \()?(?P<hash>[0-9a-f]{12})\)?(?: by (?P<by>.+))?$")
+# rrcd fork: "mic (4ddece029796) was kicked from olografix by NeURo: reason",
+# also "was banned from" and "was unbanned from", sent to the whole room
+KICK_RE = re.compile(r"^(?:(?P<nick>[^()]+?) \()?(?P<hash>[0-9a-f]{12})\)? was "
+                     r"(?P<what>kicked|banned|unbanned) from #?(?P<room>\S+) by (?P<by>[^:]+?)"
+                     r"(?:: (?P<reason>.*))?$")
 
 
 def short(h: Optional[bytes], n: int = 8) -> str:
@@ -311,6 +316,11 @@ class Session:
                 elif marks.get(k) == ("@" if flag == "-o" else "+"):
                     marks.pop(k)
                 # and the line still shows, as any hub notice
+            m = KICK_RE.match(text)
+            if m and m.group("what") != "unbanned":
+                room, k = p.normalize_room(m.group("room")), m.group("hash")
+                self.members.get(room, {}).pop(k, None)   # out of [Users] and the counts
+                self.modes.get(room, {}).pop(k, None)
             self._emit_hub_lines(raw, env.room)  # /stats and friends come with newlines
             return
         self.emit(Event("notice", room=p.normalize_room(env.room or "") or None,

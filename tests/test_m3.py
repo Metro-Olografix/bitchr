@@ -357,3 +357,19 @@ def test_no_jump_if_the_user_already_moved():
     app.focus(2)  # went to #romhack while connecting
     s.handle(env(p.T_JOINED, b"jolograf", {5: "olografix"}))
     assert app.current == 2
+
+
+def test_kick_and_ban_take_the_person_out_of_users_and_show():
+    """1.1.3: the rrcd fork announces kick and ban to the whole room."""
+    app, s = make()
+    hub_notice(s, f"members in olografix: neuro ({ME.hex()[:12]}), +bob ({BOB.hex()[:12]}), "
+                  f"mic (4ddece029796)")
+    assert "[O/0 N/2 V/1]" in text_of(app._status2())
+    hub_notice(s, f"bob ({BOB.hex()[:12]}) was kicked from olografix by neuro: basta", mid=b"k1" * 4)
+    assert BOB.hex()[:12] not in s.members["olografix"] and "[O/0 N/2 V/0]" in text_of(app._status2())
+    assert any("was kicked from olografix by neuro: basta" in text_of(l) for l in app.windows[1].lines)
+    hub_notice(s, "mic (4ddece029796) was banned from olografix by neuro", mid=b"k2" * 4)
+    assert "4ddece029796" not in s.members["olografix"]
+    hub_notice(s, "mic (4ddece029796) was unbanned from olografix by neuro", mid=b"k3" * 4)
+    assert "4ddece029796" not in s.members["olografix"]  # unban does not bring anyone back
+    assert any("was unbanned" in text_of(l) for l in app.windows[1].lines)
