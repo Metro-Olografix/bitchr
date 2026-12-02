@@ -100,7 +100,7 @@ def main(argv=None) -> None:
     session = Session(identity.hash, a.nick, lambda ev: ui.post(ev))
     try:
         ui = BitchRApp(session, [p.normalize_room(r) for r in a.rooms], logo=a.cfg.logo, bell=a.cfg.bell,
-                       split=a.cfg.split)
+                       split=a.cfg.split, config_path=os.path.expanduser(a.config))
     except (OSError, ValueError) as e:
         print(f"bitchr: logo: {e}", file=sys.stderr)
         raise SystemExit(2) from None

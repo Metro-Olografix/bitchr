@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.0 — 2026-12-02
+
+- **`/logo save`**: makes the logo last shown (at start or by `/logo`) the
+  one BitchR starts with; `/logo save <name>`, `/logo save random`,
+  `/logo save auto`, `/logo save classic|wide|none` or a file set it directly.
+  It is the first thing BitchR writes to your config after creating it:
+  only the `logo` line of `[ui]` is rewritten (or added, under the commented
+  example), the rest of the file stays byte for byte, comments included; the
+  result is parsed back before the file is replaced, atomically
+  (`config.set_ui_logo`)
+- **`/help hub`**: the hub's commands as they are typed in BitchR, by who may
+  use them (everyone, room operators, hub operators), with the forms of
+  `/ban`, `/invite`, `/kline` and the room modes. `/help` stays short and
+  points to it. Local text, nothing is asked of the hub; what exists only on
+  the Metro Olografix rrcd (`/announce`, the reason of `/kick`) is marked
+- A random logo now remembers which one it drew (`logo.random_pick`,
+  `logo.shown_spec`)
+
 ## 1.2.2 — 2026-12-02
 
 - Changed: HELLO declares `CAP_NO_ECHO` (64, rrcd fork): the hub no longer

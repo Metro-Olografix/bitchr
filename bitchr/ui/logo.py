@@ -204,13 +204,32 @@ def fits(path: Path, columns: int, rows: int) -> bool:
     return w <= columns and h + CAPTION_ROWS <= rows - SCREEN_RESERVED
 
 
-def random_logo(columns: int, rows: int, rng: Optional[random.Random] = None) -> List[Line]:
+def random_pick(columns: int, rows: int, rng: Optional[random.Random] = None) -> Tuple[List[Line], str]:
     """A random BitchX logo that fits a `columns` x `rows` terminal with the
-    status bars and the prompt; BitchR's own logo if none does."""
+    status bars and the prompt, and the setting that names it ("bx:22-lutkax");
+    BitchR's own logo and "auto" if none fits."""
     choices = [p for p in bx_logos() if fits(p, columns, rows)]
     if not choices:
-        return logo_lines(columns)
-    return bx_logo((rng or random).choice(choices))
+        return logo_lines(columns), "auto"
+    path = (rng or random).choice(choices)
+    return bx_logo(path), "bx:" + bx_name(path)
+
+
+def random_logo(columns: int, rows: int, rng: Optional[random.Random] = None) -> List[Line]:
+    """The lines of random_pick()."""
+    return random_pick(columns, rows, rng)[0]
+
+
+def shown_spec(spec: str, columns: int, rows: int = 24) -> Tuple[List[Line], Optional[str]]:
+    """load_logo(), plus the setting that would show this same logo again:
+    for "random" the one that was drawn, for "none" nothing."""
+    if spec in ("", "random"):
+        return random_pick(columns, rows)
+    if spec.startswith("bx:"):
+        path = find_bx(spec[3:])
+        return bx_logo(path), "bx:" + bx_name(path)
+    lines = load_logo(spec, columns, rows)
+    return lines, (None if spec == "none" else spec)
 
 
 def load_logo(spec: str, columns: int, rows: int = 24) -> List[Line]:

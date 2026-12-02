@@ -100,6 +100,9 @@ together with the status bars, and falls back to its own logo when none does.
 - `logo = "bx:22"` or `logo = "bx:lutkax"` in `[ui]` always shows that one
   (number, name, or a unique part of it);
 - `/logo` shows another random one in the current window, `/logo pandur` a given one;
+- `/logo save` makes the one you just saw the logo BitchR starts with; `/logo save <name>`,
+  `/logo save random`, `/logo save auto`, `/logo save none` set it directly. It rewrites the
+  `logo` line of `[ui]` in your config and nothing else: comments and other settings stay;
 - `logo = "auto"` brings back BitchR's own logo, `logo = "none"` shows nothing.
 
 The logos keep BitchX's BSD licence: see
@@ -134,6 +137,8 @@ Alt: use Esc then the digit, or enable "Use Option as Meta key".
 | `/kick` `/op` `/deop` `/voice` `/devoice` `/ban` `/invite <nick>` · `/mode <flags>` | moderation; the current room is added, or write `#room` first |
 | `/nick <new>` · `/window <n>` · `/ping` · `/clear` · `/help` · `/quit` | |
 | `/logo [name]` | a BitchX logo, random or by name (see [Logos](#logos)) |
+| `/logo save [value]` | make the logo last shown (or `<name>`, `random`, `auto`, `none`) the default |
+| `/help hub` | the hub's commands, by who may use them: everyone, room operators, hub operators |
 | `/coda` · `/coda forza` · `/coda svuota` | messages held for the duty cycle (list, send now, drop) |
 | `/<anything else>` | sent to the hub as a command (`/list`, `/stats`, `/kline`...) |
 

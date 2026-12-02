@@ -11,6 +11,7 @@ call_soon_threadsafe, so screen state is only ever touched from one thread.
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import threading
 import time
@@ -31,7 +32,8 @@ from ..rrc.radio import LEGAL_LIMIT, airtime_seconds
 from ..rrc.session import Event, Session
 from . import theme
 from ..rrc import split as sp
-from .logo import bx_logo, find_bx, load_logo, random_logo
+from .logo import bx_logo, bx_name, find_bx, load_logo, random_pick, shown_spec
+from .. import config as conf
 from .windows import ChatWindow
 
 HELP = [
@@ -50,9 +52,47 @@ HELP = [
     "/window <n>            va alla finestra n (anche Alt+1…9, Ctrl-N, Ctrl-P)",
     "/ping, /clear, /quit   lag, pulisce lo schermo, esce",
     "/logo [nome]           un logo di BitchX, a caso o per nome (bitchr --logos li elenca)",
+    "/logo save [valore]    rende predefinito il logo appena visto, o: un nome, random, auto, none",
     "/coda [svuota|forza]   messaggi trattenuti per il duty cycle della radio",
-    "/<altro> ...           qualsiasi altro comando va all'hub (/list, /stats...)",
+    "/<altro> ...           qualsiasi altro comando va all'hub: /help hub li elenca",
     "PageUp/PageDown scorrono, Tab completa i nick, Ctrl-L ridisegna",
+]
+# /help hub: what the hub understands, as it is typed in BitchR (which adds
+# the room of the current window to the room commands). Local text: nothing is
+# asked of the hub. Every command the hub knows must be here (see the test).
+HELP_HUB = [
+    "Comandi dell'hub, come si scrivono qui: la stanza della finestra",
+    "la aggiunge BitchR (o mettila tu per prima: /kick #stanza nick).",
+    "<nick> può essere l'inizio dell'identità (almeno 6 cifre hex).",
+    "",
+    "Per tutti",
+    "  /list                    le stanze pubbliche registrate, con il topic",
+    "  /who [stanza]            chi c'è: @ operatore, + voce (anche /names)",
+    "  /topic                   mostra il topic",
+    "",
+    "Per gli operatori della stanza (@)",
+    "  /topic <testo>           cambia il topic (con +t solo gli operatori)",
+    "  /kick <nick> [motivo]    toglie qualcuno dalla stanza; può rientrare",
+    "  /ban add|del <nick>      bandisce o riammette; /ban list li elenca",
+    "  /invite add|del <nick>   invita in una stanza +i; /invite list",
+    "  /op /deop <nick>         dà o toglie @",
+    "  /voice /devoice <nick>   dà o toglie + (parla in una stanza +m)",
+    "  /mode <flag>             +m parlano solo @ e +   +i solo su invito",
+    "                           +k <chiave> con chiave  +t topic solo agli @",
+    "                           +n niente da fuori      +p nascosta a /list",
+    "                           con - si toglie; +o -o +v -v <nick>",
+    "  /register                stanza permanente (solo chi l'ha fondata)",
+    "  /unregister              la fa tornare temporanea",
+    "",
+    "Per gli operatori dell'hub",
+    "  /stats                   contatori: client, stanze, pacchetti, coda",
+    "  /reload                  rilegge la configurazione e le stanze",
+    "  /announce                annuncia l'hub sulla rete adesso *",
+    "  /kline add|del <nick>    bandisce da tutto l'hub; /kline list",
+    "",
+    "* solo sull'hub rrcd di Metro Olografix, come il motivo di /kick e",
+    "  gli annunci alla stanza di kick, ban, op e voce. Un altro hub può",
+    "  rispondere \"unrecognized command\" a ciò che non conosce.",
 ]
 ROOM_COMMANDS = {"kick", "op", "deop", "voice", "devoice", "ban", "invite", "mode",
                  "register", "unregister", "topic"}
@@ -61,13 +101,16 @@ ACTIVITY = {"msg", "action", "notice", "direct_notice"}
 
 class BitchRApp:
     def __init__(self, session: Session, rooms: List[str], logo: str = "random", bell: bool = True,
-                 split: str = "auto") -> None:
+                 split: str = "auto", config_path: Optional[str] = None) -> None:
         self.session = session
         self.link = None  # HubLink, set by the caller before run()
         self.radio = None  # RadioMonitor, optional
         self.outbox: List[tuple] = []  # (kind, target, nick, text) held for the duty cycle
         self.bell = bell
         self.split = split  # long messages in pieces of one LoRa frame (rrc/split.py)
+        self.config_path = config_path  # where /logo save writes
+        self.logo_setting = logo  # the [ui] logo in force
+        self.last_logo: Optional[str] = None  # the setting that shows the logo last seen
         self.lag: Optional[float] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._pending: List[Event] = []
@@ -76,7 +119,8 @@ class BitchRApp:
 
         self.windows: List[ChatWindow] = [ChatWindow("status", "status")]
         term = shutil.get_terminal_size((80, 24))
-        for line in load_logo(logo, term.columns, term.lines):
+        lines, self.last_logo = shown_spec(logo, term.columns, term.lines)
+        for line in lines:
             self.windows[0].lines.append(line)
         for room in rooms:
             self._room_window(p.normalize_room(room))
@@ -432,20 +476,70 @@ class BitchRApp:
         return False  # clear the line
 
     def _show_logo(self, name: str) -> None:
-        """/logo [name]: a BitchX logo in the current window, as at start."""
+        """/logo [name]: a BitchX logo in the current window, as at start.
+        /logo save [value]: make it the logo BitchR starts with."""
+        first, _, rest = name.partition(" ")
+        if first.lower() == "save":
+            self._save_logo(rest.strip())
+            return
         if name:
             try:
-                lines = bx_logo(find_bx(name))
+                path = find_bx(name)
             except ValueError as e:
                 self._error(str(e))
                 return
+            lines, self.last_logo = bx_logo(path), "bx:" + bx_name(path)
         else:
             term = shutil.get_terminal_size((80, 24))
-            lines = random_logo(term.columns, term.lines)
+            lines, self.last_logo = random_pick(term.columns, term.lines)
         w = self.win
         for line in lines:
             w.add(line)
         w.scroll = 0
+
+    LOGO_WORDS = ("random", "auto", "classic", "wide", "none")
+
+    def _save_logo(self, value: str) -> None:
+        """/logo save: write [ui] logo in the config in use (one line of it).
+
+        With no value, the logo last shown (at start, or by /logo). Else one
+        of LOGO_WORDS, a BitchX logo by number or name, or the path of a file.
+        """
+        if not value:
+            if self.last_logo is None:
+                self._error("nessun logo mostrato finora: /logo save <nome|random|auto|classic|wide|none>")
+                return
+            spec = self.last_logo
+        elif value.lower() in self.LOGO_WORDS:
+            spec = value.lower()
+        else:
+            name = value[3:] if value.lower().startswith("bx:") else value
+            try:
+                spec = "bx:" + bx_name(find_bx(name))
+            except ValueError as e:
+                path = os.path.expanduser(value)
+                if not os.path.isfile(path):
+                    self._error(f"{e}; oppure random, auto, classic, wide, none, o un file")
+                    return
+                spec = value
+        if not self.config_path:
+            self._error("nessun file di configurazione in uso: non so dove salvare")
+            return
+        try:
+            load_logo(spec, 80, 24)  # it must be showable before it becomes the default
+            conf.set_ui_logo(self.config_path, spec)
+        except (OSError, ValueError) as e:
+            self._error(f"logo non salvato: {e}")
+            return
+        self.logo_setting = spec
+        what = {"random": "uno a caso a ogni avvio", "auto": "il logo di BitchR",
+                "none": "nessun logo"}.get(spec, spec)
+        self._info(f"logo predefinito: {what} (salvato in {self._short(self.config_path)})")
+
+    @staticmethod
+    def _short(path: str) -> str:
+        home = os.path.expanduser("~")
+        return "~" + path[len(home):] if path.startswith(home + os.sep) else path
 
     def _error(self, text: str) -> None:
         self._here(theme.format_event(Event("error", text=text), self.session.nick))
@@ -480,7 +574,7 @@ class BitchRApp:
             w.lines.clear()
             w.scroll = 0
         elif cmd == "help":
-            for h in HELP:
+            for h in (HELP_HUB if rest.lower() in ("hub", "server", "mod") else HELP):
                 self._info(h)
         elif cmd == "logo":
             self._show_logo(rest)

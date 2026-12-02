@@ -7,7 +7,10 @@ run so the file is easy to discover.
 from __future__ import annotations
 
 import getpass
+import json
 import os
+import re
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -125,3 +128,97 @@ def default_nick() -> str:
 
 def expand(path: Optional[str]) -> Optional[str]:
     return os.path.expanduser(path) if path else path
+
+
+_SECTION = re.compile(r"^\s*\[\s*([^\]\s]+)\s*\]\s*(#.*)?$")
+
+
+def set_ui_logo(path: str, value: str) -> None:
+    """Write `logo = "<value>"` in the [ui] table of the config at `path`,
+    changing that one line and nothing else.
+
+    The file is the user's, with their comments, and TOML has no writer in the
+    standard library: regenerating it would drop the comments. So the line is
+    edited in place: the existing `logo = ...` of [ui] is replaced (a comment
+    after the value is kept); without one, the new line goes after a commented
+    `# logo = ...` if there is one, else right after the `[ui]` header; without
+    a [ui] table, one is appended. The result is parsed back before it
+    replaces the file, which is swapped in atomically.
+
+    Raises OSError if the file cannot be written and ValueError if the edit
+    would not produce the wanted setting (the file is left as it was).
+    """
+    line_value = json.dumps(value, ensure_ascii=False)  # a TOML basic string
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            text = f.read()
+    except FileNotFoundError:
+        text = TEMPLATE if os.path.abspath(path) == os.path.abspath(CONFIG_PATH) else ""
+    lines = text.splitlines(keepends=True)
+    nl = "\r\n" if text.count("\r\n") > text.count("\n") / 2 else "\n"
+    if lines and not lines[-1].endswith(("\n", "\r")):
+        lines[-1] += nl
+
+    start = end = None  # [start, end): the lines of [ui] after its header
+    for i, line in enumerate(lines):
+        m = _SECTION.match(line.rstrip("\r\n"))
+        if m:
+            if start is not None:
+                end = i
+                break
+            if m.group(1) == "ui":
+                start = i + 1
+    if start is not None and end is None:
+        end = len(lines)
+
+    new = f"logo = {line_value}"
+    if start is None:
+        if lines and lines[-1].strip():
+            lines.append(nl)
+        lines += [f"[ui]{nl}", new + nl]
+    else:
+        live = commented = None
+        for i in range(start, end):
+            body = lines[i].rstrip("\r\n")
+            if live is None and re.match(r"^\s*logo\s*=", body):
+                live = i
+            elif commented is None and re.match(r"^\s*#\s*logo\s*=", body):
+                commented = i
+        if live is not None:
+            body = lines[live].rstrip("\r\n")
+            eol = lines[live][len(body):]
+            m = re.match(r"""^(\s*logo\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*')(\s*#.*)?\s*$""", body)
+            if m:
+                lines[live] = m.group(1) + line_value + (m.group(3) or "") + eol
+            else:
+                indent = body[: len(body) - len(body.lstrip())]
+                lines[live] = indent + new + eol
+        else:
+            at = (commented + 1) if commented is not None else start
+            lines.insert(at, new + nl)
+
+    out = "".join(lines)
+    try:
+        got = (tomllib.loads(out).get("ui") or {}).get("logo")
+    except tomllib.TOMLDecodeError as e:
+        raise ValueError(f"the edited config would not parse: {e}") from None
+    if got != value:
+        raise ValueError("could not set [ui] logo in this config: edit the file by hand")
+
+    folder = os.path.dirname(os.path.abspath(path)) or "."
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(out)
+        try:
+            os.chmod(tmp, os.stat(path).st_mode & 0o777)
+        except FileNotFoundError:
+            os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
