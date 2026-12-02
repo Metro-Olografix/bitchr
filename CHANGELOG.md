@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1 — 2026-12-02
+
+- Fixed: the window label left of the input line (`[#olografix]`) is now a
+  window of its own, fixed on the left. It was drawn inside the input line,
+  which scrolls sideways with text longer than the terminal, and stayed
+  scrolled after sending: only its tail (`ix]`) was left. Common since 1.2.0
+  allows messages of up to 1050 bytes.
+
 ## 1.2.0 — 2026-12-02
 
 - Added: long messages in pieces of one LoRa frame (`bitchr/rrc/split.py`).

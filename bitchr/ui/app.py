@@ -23,7 +23,6 @@ from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import HSplit, Layout, VSplit, Window
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
-from prompt_toolkit.layout.processors import BeforeInput
 from prompt_toolkit.styles import Style
 
 from .. import __version__
@@ -100,11 +99,16 @@ class BitchRApp:
         bar2 = VSplit([Window(FormattedTextControl(self._status2), height=1),
                        Window(FormattedTextControl(self._status2_right), height=1,
                               dont_extend_width=True)], style=theme.STATUS_BAR)
-        prompt = Window(BufferControl(self.input, input_processors=[
-            BeforeInput(lambda: [(theme.PROMPT, f"[{self.win.label}] ")])]),
-            height=1, style=theme.INPUT)
+        # the window label in a window of its own, fixed on the left: as a
+        # BeforeInput it scrolled away with a line longer than the terminal
+        # ("ix]" left of "[#olografix]"), common since 1.2.0 allows 1050 bytes
+        prompt = VSplit([
+            Window(FormattedTextControl(lambda: [(theme.PROMPT, f"[{self.win.label}] ")]),
+                   height=1, dont_extend_width=True),
+            input_window := Window(BufferControl(self.input), height=1),
+        ], style=theme.INPUT)
         self.app = Application(
-            layout=Layout(HSplit([screen, bar1, bar2, prompt]), focused_element=prompt),
+            layout=Layout(HSplit([screen, bar1, bar2, prompt]), focused_element=input_window),
             key_bindings=self._keys(), full_screen=True, mouse_support=False,
             style=Style.from_dict({}), refresh_interval=1.0)
 
