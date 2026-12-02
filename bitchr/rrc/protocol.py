@@ -46,6 +46,9 @@ L_MAX_ROOMS_PER_SESSION, L_RATE_LIMIT_MSGS_PER_MINUTE = 3, 4
 
 # capabilities
 CAP_RESOURCE_ENVELOPE, CAP_ACTION, CAP_DIRECT_NOTICE = 0, 1, 2
+# rrcd fork: hub, do not send my own room messages back to me (we match them by
+# id and drop them; over LoRa each is a packet on the air). Other hubs ignore it.
+CAP_NO_ECHO = 64
 
 # resource envelope body
 B_RES_ID, B_RES_KIND, B_RES_SIZE, B_RES_SHA256, B_RES_ENCODING = 0, 1, 2, 3, 4
@@ -168,7 +171,7 @@ def clean_nick(nick) -> Optional[str]:
 
 def hello(src: bytes, nick: str, version: str) -> Envelope:
     return Envelope(T_HELLO, src=src, nick=nick,
-                    body={B_HELLO_NAME: CLIENT_NAME, B_HELLO_VER: version, B_HELLO_CAPS: {}})
+                    body={B_HELLO_NAME: CLIENT_NAME, B_HELLO_VER: version, B_HELLO_CAPS: {CAP_NO_ECHO: True}})
 
 
 def normalize_room(room: str) -> str:
