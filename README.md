@@ -66,6 +66,7 @@ bell = true        # on mentions and private messages
 
 [lora]
 max_airtime = 0    # 0 = measure and warn only; e.g. 0.9 = hold messages at 0.9% of the last hour
+split = "auto"     # long messages in pieces of one LoRa frame: auto (over a radio), always, off
 interval = 10      # seconds between radio readings
 ```
 
@@ -147,13 +148,31 @@ the shared instance (the same calls `rnstatus` and `rnpath` use) and shows them:
 - `[Hub: RRC 1hop HeltecV3]`: hops and the interface towards the hub;
 - `[Air 0.84%/1%]`: airtime over the last hour against the 1% legal limit on
   868 MHz in Europe, yellow from two thirds, red at the limit;
-- `[Byte 27/350 ~0.3s]`: while you type, the size against the hub's limit and the
-  time on the air of that message.
+- `[Byte 27/1050 ~0.3s]`: while you type, the size against the limit and the
+  time on the air of that message; `in 3` when it will leave in three pieces.
 
 It measures and warns, it does not stop you: a line in the hub window says when
 your radio goes over 1% of the last hour and when it is back under. With
 `[lora] max_airtime` set, messages wait in a queue (`[coda n]`) while the radio
 is at that value, and leave by themselves when it drops.
+
+### Long messages
+
+An RNode frame carries 255 bytes. A message that does not fit one goes on the
+air as two frames and is lost if either is, and packets sent all at once mostly
+get lost in the radio's queue. So over a radio BitchR cuts a long message at
+spaces into pieces of one frame each (about 100 bytes of text), ending all but
+the last with `…`, and sends them a second or more apart (the link's round-trip
+time, 1 to 4 s). You see your message once, whole; the others see a few lines
+in a row, as with long lines on IRC. A message may then be up to three times
+the hub's limit (350 bytes on rrcd).
+
+`[lora] split` (or `--split`): `auto` (default) cuts when the path to the hub is
+a radio, `always` also on a LAN (a bridge next to the hub: what it writes
+reaches people listening by radio), `off` never. Pieces cost more time on the
+air than one packet (each carries its own envelope), but a lost piece loses
+only part of the message. The cut must happen here: the hub forwards each
+message as it is.
 
 Single packets on a Reticulum link are not retransmitted, and over LoRa one gets
 lost now and then: BitchR repeats HELLO on the same link if the WELCOME does not

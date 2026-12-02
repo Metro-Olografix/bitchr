@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0 — 2026-12-02
+
+- Added: long messages in pieces of one LoRa frame (`bitchr/rrc/split.py`).
+  Over a radio a message that does not fit one frame (175 bytes of envelope,
+  about 100 of text) is cut at spaces, all pieces but the last end with `…`,
+  and they leave one round-trip time apart (1 to 4 s); you see it once, whole.
+  A packet of two frames is lost if either is, and packets sent at once were
+  mostly lost: the rrcd fork measured it on 2 Dec 2026 with `/stats`.
+- Added: `[lora] split` and `--split`: `auto` (default, over a radio),
+  `always` (a bridge next to the hub), `off`.
+- Changed: with splitting on, a message may be up to three times the hub's
+  limit; the status bar shows that limit, the number of pieces and the time on
+  the air of all of them.
+- Headless: a message in pieces answers `ok` once the last piece has left, with
+  `ids` of all of them besides `id`.
+
 ## 1.1.3 — 2026-12-02
 
 - Added: kick and ban announced by the rrcd fork to the whole room

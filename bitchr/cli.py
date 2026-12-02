@@ -21,6 +21,8 @@ def _args(argv=None):
     ap.add_argument("--config", default=conf.CONFIG_PATH, help=f"config file (default {conf.CONFIG_PATH})")
     ap.add_argument("--headless", action="store_true",
                     help="no screen: JSON events on stdout, JSON commands on stdin (see bitchr/headless.py)")
+    ap.add_argument("--split", choices=("auto", "always", "off"), default=None,
+                    help="long messages in pieces of one LoRa frame (default: [lora] split, else auto)")
     ap.add_argument("--logos", action="store_true",
                     help="list the BitchX logos (for [ui] logo = \"bx:<name>\" and /logo) and exit")
     ap.add_argument("--version", action="version", version=f"bitchr {__version__}")
@@ -45,6 +47,8 @@ def _args(argv=None):
     a.nick = (a.nick or cfg.nick or conf.default_nick())[:32]
     a.configdir = conf.expand(a.configdir or cfg.configdir)
     a.identity = conf.expand(a.identity or cfg.identity)
+    if a.split:
+        cfg.split = a.split
     a.cfg = cfg
     return a
 
@@ -95,7 +99,8 @@ def main(argv=None) -> None:
     ui = None
     session = Session(identity.hash, a.nick, lambda ev: ui.post(ev))
     try:
-        ui = BitchRApp(session, [p.normalize_room(r) for r in a.rooms], logo=a.cfg.logo, bell=a.cfg.bell)
+        ui = BitchRApp(session, [p.normalize_room(r) for r in a.rooms], logo=a.cfg.logo, bell=a.cfg.bell,
+                       split=a.cfg.split)
     except (OSError, ValueError) as e:
         print(f"bitchr: logo: {e}", file=sys.stderr)
         raise SystemExit(2) from None
@@ -134,7 +139,7 @@ def _run_headless(RNS, a, identity) -> None:
 
     hl = None
     session = Session(identity.hash, a.nick, lambda ev: hl.on_event(ev))
-    hl = Headless(session, [p.normalize_room(r) for r in a.rooms])
+    hl = Headless(session, [p.normalize_room(r) for r in a.rooms], split=a.cfg.split)
     link = HubLink(RNS, identity, a.hub_hash, session, hl.on_event, rooms=hl.rooms)
     hl.link = link
 

@@ -19,7 +19,8 @@ Events (stdout), always with "event" and "ts" (unix seconds):
   disconnected text
   error     text [, cmd, ref]            from the hub, or about a command
   lag       seconds
-  ok        cmd [, ref, id]              a command was sent (id: envelope id)
+  ok        cmd [, ref, id, ids]         a command was sent (id: envelope id; a long
+                                         message cut in pieces: ids of all, ok after the last)
   state     connected, hub, nick, rooms, members, radio   answer to {"cmd":"state"}
 
 Commands (stdin); "ref" is optional and comes back in "ok" / "error":
@@ -42,6 +43,7 @@ import time
 from typing import IO, List, Optional
 
 from .rrc import protocol as p
+from .rrc import split as sp
 from .rrc.session import Event, Session
 
 # Event kinds of the session -> names on the wire
@@ -54,8 +56,10 @@ def _hex(b) -> Optional[str]:
 
 
 class Headless:
-    def __init__(self, session: Session, rooms: List[str], out: IO[str] = sys.stdout) -> None:
+    def __init__(self, session: Session, rooms: List[str], out: IO[str] = sys.stdout,
+                 split: str = "auto") -> None:
         self.session = session
+        self.split = split  # long messages in pieces of one LoRa frame (rrc/split.py)
         self.link = None  # HubLink
         self.radio = None  # RadioMonitor, optional
         self.out = out
@@ -122,6 +126,42 @@ class Headless:
             o["id"] = env.mid.hex()
         self.write(o)
 
+    def _splitting(self) -> bool:
+        r = self.radio.state if self.radio is not None else None
+        return sp.active(self.split, bool(r is not None and r.fresh and r.radio))
+
+    def _bodies(self, mtype: int, text: str, room: Optional[str] = None,
+                dst: Optional[bytes] = None) -> List[str]:
+        if not self._splitting():
+            return [text]
+        s = self.session
+        return sp.pieces_for(mtype, text, src=s.my_hash, nick=s.nick, room=room, dst=dst)
+
+    def _send_pieces(self, cmd, ref, envs: List[p.Envelope]) -> None:
+        """One piece: as _send. More: the first now, the others a little apart
+        in the background; "ok" (with all the ids) once the last has left."""
+        if len(envs) == 1:
+            self._send(cmd, ref, envs[0])
+            return
+        fail = "non inviato: non connesso all'hub o limite di messaggi"
+        if self.link is None or not self.link.send(envs[0]):
+            self._err(cmd, ref, fail)
+            return
+        gap = sp.pace(getattr(self.link, "rtt", None))
+
+        def rest() -> None:
+            for env in envs[1:]:
+                time.sleep(gap)
+                if not self.link.send(env):
+                    self._err(cmd, ref, fail + f" (pezzo {envs.index(env) + 1} di {len(envs)})")
+                    return
+            o = {"event": "ok", "cmd": cmd, "id": envs[0].mid.hex(), "ids": [e.mid.hex() for e in envs]}
+            if ref is not None:
+                o["ref"] = ref
+            self.write(o)
+
+        threading.Thread(target=rest, name="bitchr-pieces", daemon=True).start()
+
     def _send(self, cmd, ref, env: p.Envelope) -> None:
         if self.link is not None and self.link.send(env):
             self._ok(cmd, ref, env)
@@ -147,8 +187,9 @@ class Headless:
             if not isinstance(t, str) or not t.strip():
                 self._err(cmd, ref, "manca \"text\"")
                 return None
-            if len(t.encode("utf-8")) > s.max_body():
-                self._err(cmd, ref, f"troppo lungo: l'hub accetta {s.max_body()} byte")
+            limit = s.max_body() * (sp.MAX_PIECES if self._splitting() else 1)
+            if len(t.encode("utf-8")) > limit:
+                self._err(cmd, ref, f"troppo lungo: il massimo è {limit} byte")
                 return None
             return t
 
@@ -164,7 +205,9 @@ class Headless:
             if room:
                 text = text_arg()
             if room and text:
-                self._send(cmd, ref, p.Envelope(p.T_MSG if cmd == "say" else p.T_ACTION, room=room, body=text))
+                mtype = p.T_MSG if cmd == "say" else p.T_ACTION
+                self._send_pieces(cmd, ref, [p.Envelope(mtype, room=room, body=b)
+                                             for b in self._bodies(mtype, text, room=room)])
         elif cmd == "private":
             to = c.get("to")
             peer = s.resolve(to) if isinstance(to, str) else None
@@ -175,11 +218,11 @@ class Headless:
             if not text:
                 return
             try:
-                env = s.direct_notice(peer, text)
+                envs = [s.direct_notice(peer, b) for b in self._bodies(p.T_NOTICE, text, dst=peer)]
             except ValueError as e:
                 self._err(cmd, ref, str(e))
                 return
-            self._send(cmd, ref, env)
+            self._send_pieces(cmd, ref, envs)
         elif cmd == "join":
             room = room_arg()
             if room:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import threading
 import time
 from typing import List, Optional
 
@@ -30,6 +31,7 @@ from ..rrc import protocol as p
 from ..rrc.radio import LEGAL_LIMIT, airtime_seconds
 from ..rrc.session import Event, Session
 from . import theme
+from ..rrc import split as sp
 from .logo import bx_logo, find_bx, load_logo, random_logo
 from .windows import ChatWindow
 
@@ -59,12 +61,14 @@ ACTIVITY = {"msg", "action", "notice", "direct_notice"}
 
 
 class BitchRApp:
-    def __init__(self, session: Session, rooms: List[str], logo: str = "random", bell: bool = True) -> None:
+    def __init__(self, session: Session, rooms: List[str], logo: str = "random", bell: bool = True,
+                 split: str = "auto") -> None:
         self.session = session
         self.link = None  # HubLink, set by the caller before run()
         self.radio = None  # RadioMonitor, optional
         self.outbox: List[tuple] = []  # (kind, target, nick, text) held for the duty cycle
         self.bell = bell
+        self.split = split  # long messages in pieces of one LoRa frame (rrc/split.py)
         self.lag: Optional[float] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._pending: List[Event] = []
@@ -288,7 +292,11 @@ class BitchRApp:
         out: StyleAndTextTuples = [("", f"[O/{ops} N/{len(people) - ops - voiced} V/{voiced}] [Lag {lag_s}] ")]
         out += self._air()
         cost = self._cost(self.input.text) if self.input.text else None
-        out.append(("", f"[Byte {used}/{s.max_body()}" + (f" ~{cost:.1f}s" if cost is not None else "") + "]"))
+        limit = s.max_body() * (sp.MAX_PIECES if self._splitting() else 1)
+        parts = len(self._bodies(p.T_MSG, self.input.text, room=w.name if w.kind == "room" else None)) \
+            if used and self._splitting() else 1
+        out.append(("", f"[Byte {used}/{limit}" + (f" in {parts}" if parts > 1 else "")
+                    + (f" ~{cost:.1f}s" if cost is not None else "") + "]"))
         if self.outbox:
             out += [("", " "), (theme.ACT_MENTION, f"[coda {len(self.outbox)}]")]
         if not (self.link is not None and self.link.connected.is_set()):
@@ -316,15 +324,20 @@ class BitchRApp:
         return [(style, f"[Air {r.airtime_long:.2f}%/1%]"), ("", " ")]
 
     def _cost(self, text: str) -> Optional[float]:
-        """Seconds on the air for this text as one RRC message, if we go over a radio."""
+        """Seconds on the air for this text, all its pieces, if we go over a radio."""
         r = self.radio.state if self.radio is not None else None
-        if r is None or not r.radio or not r.fresh:
+        if r is None or not r.radio or not r.fresh or not r.bitrate:
             return None
         w = self.win
-        env = p.Envelope(p.T_MSG if w.kind != "query" else p.T_NOTICE, src=self.session.my_hash,
-                         room=w.name if w.kind == "room" else None, body=text, nick=self.session.nick,
-                         dst=w.peer if w.kind == "query" else None)
-        return airtime_seconds(len(p.encode(env)), r.bitrate)
+        mtype = p.T_MSG if w.kind != "query" else p.T_NOTICE
+        room = w.name if w.kind == "room" else None
+        dst = w.peer if w.kind == "query" else None
+        total = 0.0
+        for body in self._bodies(mtype, text, room=room, dst=dst):
+            env = p.Envelope(mtype, src=self.session.my_hash, room=room, body=body,
+                             nick=self.session.nick, dst=dst)
+            total += airtime_seconds(len(p.encode(env)), r.bitrate) or 0.0
+        return total
 
     # ── keys ─────────────────────────────────────────────────────────────
 
@@ -565,12 +578,35 @@ class BitchRApp:
                 return
             self._send(p.Envelope(p.T_MSG, room=room, body=f"/{cmd} {rest}".strip()))
 
+    def _splitting(self) -> bool:
+        r = self.radio.state if self.radio is not None else None
+        return sp.active(self.split, bool(r is not None and r.fresh and r.radio))
+
     def _too_long(self, text: str) -> bool:
         n = len(text.encode("utf-8"))
-        if n > self.session.max_body():
-            self._error(f"troppo lungo: {n} byte, l'hub ne accetta {self.session.max_body()}")
+        limit = self.session.max_body() * (sp.MAX_PIECES if self._splitting() else 1)
+        if n > limit:
+            self._error(f"troppo lungo: {n} byte, il massimo è {limit}")
             return True
         return False
+
+    def _send_pieces(self, envs: List[p.Envelope]) -> bool:
+        """The first piece now, the others a little apart (rrc/split.py)."""
+        if not envs or not self._send(envs[0]):
+            return False
+        gap = sp.pace(getattr(self.link, "rtt", None))
+        for i, env in enumerate(envs[1:], start=1):
+            t = threading.Timer(gap * i, self._send, args=(env,))
+            t.daemon = True
+            t.start()
+        return True
+
+    def _bodies(self, mtype: int, text: str, room: Optional[str] = None,
+                dst: Optional[bytes] = None) -> List[str]:
+        if not self._splitting():
+            return [text]
+        s = self.session
+        return sp.pieces_for(mtype, text, src=s.my_hash, nick=s.nick, room=room, dst=dst)
 
     def _held(self, kind: str, target, nick: str, text: str) -> bool:
         """Queue the message if the radio is at its duty-cycle limit."""
@@ -598,9 +634,10 @@ class BitchRApp:
             return
         if not queued and self._held("action" if mtype == p.T_ACTION else "msg", room, s.nick, text):
             return
-        if not self._send(p.Envelope(mtype, room=room, body=text)):
+        envs = [p.Envelope(mtype, room=room, body=b) for b in self._bodies(mtype, room=room, text=text)]
+        if not self._send_pieces(envs):
             return
-        # shown at once; the hub's echo carries the same id and is dropped
+        # shown at once, whole; the hub's echo carries the same id and is dropped
         self._to(self._room_window(room), theme.format_event(Event(
             "action" if mtype == p.T_ACTION else "msg", room=room, nick=s.nick, src=s.my_hash,
             text=text, own=True), s.nick))
@@ -613,11 +650,11 @@ class BitchRApp:
         if not queued and self._held("private", peer, nick, text):
             return
         try:
-            env = s.direct_notice(peer, text)
+            envs = [s.direct_notice(peer, b) for b in self._bodies(p.T_NOTICE, text, dst=peer)]
         except ValueError as e:
             self._error(str(e))
             return
-        if not self._send(env):
+        if not self._send_pieces(envs):
             return
         line = theme.format_event(Event("direct_out", nick=nick, text=text), s.nick)
         i = self._query_window(nick, peer)

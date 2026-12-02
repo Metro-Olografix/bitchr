@@ -136,7 +136,7 @@ def test_status_bars_show_radio_airtime_and_cost():
     app.input.text = "ciao a tutti"
     bar = app._status2()
     assert ("", "[Air 0.42%/1%]") in bar
-    assert "[Byte 12/350 ~0." in text_of(bar)
+    assert "[Byte 12/1050 ~0." in text_of(bar)  # 1.2.0: over a radio, up to 3 pieces
     app.radio.update(RadioState(radio=True, short_name="HeltecV3", airtime_long=0.7, ts=time.monotonic()))
     assert (theme.AIR_WARN, "[Air 0.70%/1%]") in app._status2()
 

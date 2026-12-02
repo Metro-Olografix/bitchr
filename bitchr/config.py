@@ -46,6 +46,11 @@ TEMPLATE = """\
 # max_airtime = 0
 # seconds between readings of the radio statistics
 # interval = 10
+# long messages in pieces of one LoRa frame each (about 100 bytes of text),
+# sent a second or more apart: "auto" when our path to the hub is a radio,
+# "always" (for a bridge next to the hub: its messages reach radio listeners),
+# "off". With it on a message may be up to 3 times the hub's limit.
+# split = "auto"
 """
 
 
@@ -61,6 +66,7 @@ class Config:
     bell: bool = True
     max_airtime: float = 0.0  # 0 = measure and warn, never hold messages
     radio_interval: float = 10.0
+    split: str = "auto"  # long messages in pieces of one LoRa frame: auto, always, off
 
 
 def _str(v, where):
@@ -106,6 +112,10 @@ def load(path: str = CONFIG_PATH, write_template: bool = True) -> Config:
             setattr(cfg, attr, float(v))
     if cfg.radio_interval < 2:
         raise ValueError("lora.interval must be at least 2 seconds")
+    if "split" in lora:
+        if lora["split"] not in ("auto", "always", "off"):
+            raise ValueError('lora.split must be "auto", "always" or "off"')
+        cfg.split = lora["split"]
     return cfg
 
 
