@@ -83,6 +83,17 @@ def main(argv=None) -> None:
     from .rrc.session import Session
     from .ui.app import BitchRApp
 
+    from . import shared_instance
+
+    # Look before attaching: RNS binds the shared-instance listener before it
+    # checks require_shared_instance, so an attempt without an instance would
+    # hold the endpoint for a moment (see shared_instance.py).
+    where = shared_instance.endpoint(a.configdir)
+    if not shared_instance.listening(where):
+        print(f"bitchr: nessuna shared instance in ascolto su {where[0]}:{where[1]}.\n"
+              "Avvia prima rnsd o MeshChatX (shared instance).", file=sys.stderr)
+        raise SystemExit(2)
+
     try:
         # Only ever a client: without a running shared instance this raises
         # instead of opening the radios in the config.

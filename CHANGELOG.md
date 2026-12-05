@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.1 — 2026-12-05
+
+- BitchR checks that a shared instance is listening **before** it starts
+  Reticulum, and exits with status 2 if none is. It already refused to run
+  without one, but RNS binds the shared-instance listener before it checks:
+  a BitchR restarted in a loop (the Telegram bridge does that) held the
+  endpoint for a moment each time, and a restarting RNS app could find the
+  port taken and come back as a client, without its radios.
+
 ## 1.3.0 — 2026-12-02
 
 - **`/logo save`**: makes the logo last shown (at start or by `/logo`) the
