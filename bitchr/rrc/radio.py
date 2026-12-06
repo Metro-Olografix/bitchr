@@ -61,13 +61,22 @@ class RadioState:
         return bool(self.ts) and time.monotonic() - self.ts < STALE
 
 
-def read_state(reticulum, hub_hash: bytes) -> RadioState:
-    """One reading; raises if the shared instance does not answer."""
+def next_hop_name(reticulum, hub_hash: bytes) -> Optional[str]:
+    """The interface the path table points to for the hub, right now."""
     name = reticulum.get_next_hop_if_name(hub_hash)
     name = str(name) if name else None
+    return None if name == "None" else name
+
+
+def read_state(reticulum, hub_hash: bytes, interface: Optional[str] = None) -> RadioState:
+    """One reading; raises if the shared instance does not answer.
+
+    With `interface` the reading is about that interface, whatever the path
+    table says now: a link stays on the interface it was opened on, while the
+    path to the hub moves with every announce heard."""
+    name = interface or next_hop_name(reticulum, hub_hash)
     st = RadioState(interface=name, ts=time.monotonic())
-    if not name or name == "None":
-        st.interface = None
+    if not name:
         return st
     stats = reticulum.get_interface_stats() or {}
     for i in stats.get("interfaces", []):
@@ -82,6 +91,9 @@ def read_state(reticulum, hub_hash: bytes) -> RadioState:
         st.channel_load_long = i.get("channel_load_long")
         st.noise_floor = i.get("noise_floor")
         break
+    else:
+        if interface:
+            st.interface = None  # the link's interface is gone: say nothing, not "LAN"
     return st
 
 
@@ -96,6 +108,7 @@ class RadioMonitor:
         self.on_change = on_change
         self.on_limit = on_limit  # called with (over, state) when crossing LEGAL_LIMIT
         self.state = RadioState()
+        self.pinned: Optional[str] = None  # the interface our link was opened on
         self.throttled = False
         self.over_legal = False
         self._stop = threading.Event()
@@ -108,10 +121,25 @@ class RadioMonitor:
     def stop(self) -> None:
         self._stop.set()
 
+    def pin(self) -> None:
+        """Called as the link to the hub is being opened: from here on the
+        readings are about the interface the path points to at this moment.
+
+        The path table is not the link. With the hub reachable over two
+        interfaces (LoRa at 1 hop, a TCP hub at 2), each announce can move the
+        path to whichever copy arrived first, while the link stays where it
+        is; following the path showed "LAN" for a link on the radio and
+        switched off the airtime figure, the duty-cycle queue and the split."""
+        try:
+            self.pinned = next_hop_name(self.reticulum, self.hub_hash)
+            self.update(read_state(self.reticulum, self.hub_hash, self.pinned))
+        except Exception:
+            self.pinned = None  # no answer: follow the path, as before
+
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
-                self.update(read_state(self.reticulum, self.hub_hash))
+                self.update(read_state(self.reticulum, self.hub_hash, self.pinned))
             except Exception:
                 pass  # keep the last reading; it goes stale and stops blocking
             self._stop.wait(self.interval)

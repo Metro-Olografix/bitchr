@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.2 — 2026-12-06
+
+- The status bar named the wrong interface when the hub is reachable over
+  two of them (here: LoRa at 1 hop and a TCP hub at 2). The hops were read
+  once, as the link was opened; the interface was asked again every 10 s
+  from the path table, and the path is not the link: an announce whose TCP
+  copy arrives before the radio one moves the path to TCP, while the link
+  stays on the radio. The bar then said `1hop LAN`, and with it the `[Air]`
+  figure disappeared, the duty-cycle queue stopped holding messages and
+  `split = auto` stopped cutting them. Now the interface is read together
+  with the hops, as the link is opened, and kept until the next link; the
+  10 s reading only refreshes that interface's statistics. If that
+  interface disappears the bar shows no name instead of `LAN`.
+
 ## 1.3.1 — 2026-12-05
 
 - BitchR checks that a shared instance is listening **before** it starts

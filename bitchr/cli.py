@@ -132,6 +132,7 @@ def main(argv=None) -> None:
                          on_change=lambda: ui.app.invalidate() if ui.app.is_running else None,
                          on_limit=on_limit)
     ui.radio = radio
+    link.on_path = radio.pin
     link.start()
     radio.start()
     try:
@@ -162,6 +163,7 @@ def _run_headless(RNS, a, identity) -> None:
     radio = RadioMonitor(RNS.Reticulum.get_instance(), a.hub_hash, max_airtime=0.0,
                          interval=a.cfg.radio_interval, on_limit=on_limit)
     hl.radio = radio
+    link.on_path = radio.pin
     link.start()
     radio.start()
     try:

@@ -61,6 +61,7 @@ class HubLink:
         self.rooms = rooms  # rooms to (re)join after every WELCOME
         self.link = None
         self.hops: Optional[int] = None
+        self.on_path: Optional[Callable[[], None]] = None  # called as a link is opened, when the hops are read
         self.connected = threading.Event()
         self.idle_ping = IDLE_PING
         self._join_sent: dict = {}  # room -> (monotonic time of last JOIN, tries)
@@ -191,6 +192,11 @@ class HubLink:
                 self._status(f"nessun percorso per l'hub [{hub}]")
                 return False
         self.hops = RNS.Transport.hops_to(self.hub_hash)
+        if self.on_path is not None:
+            try:
+                self.on_path()  # hops and interface are read at the same moment
+            except Exception:
+                pass
         hub_identity = RNS.Identity.recall(self.hub_hash)
         if hub_identity is None:
             self._status(f"identità dell'hub [{hub}] sconosciuta")
