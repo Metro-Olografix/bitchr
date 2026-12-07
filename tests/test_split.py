@@ -75,14 +75,19 @@ def _on_radio(app):
 
 
 def test_ui_over_a_radio_sends_pieces_apart_and_shows_the_whole_message(monkeypatch):
-    monkeypatch.setattr(sp, "PACE", (0.05, 0.05))
+    monkeypatch.setattr(sp, "PACE", (0.1, 0.1))
     app, s = make()
     _on_radio(app)
     app.link.sent.clear()
     app.handle_input(TEXT_350)
     assert len(app.link.sent) == 1  # the first piece at once
-    time.sleep(0.5)
-    sent = [e for e in app.link.sent if e.type == p.T_MSG]
+    expected = app._bodies(p.T_MSG, TEXT_350, room="olografix")
+    deadline = time.monotonic() + 5.0  # slow CI runners (macOS) fire the timers late
+    while time.monotonic() < deadline:
+        sent = [e for e in app.link.sent if e.type == p.T_MSG]
+        if len(sent) >= len(expected):
+            break
+        time.sleep(0.02)
     assert len(sent) >= 3 and unsplit([e.body for e in sent]) == TEXT_350
     assert TEXT_350 in text_of(app.windows[1].lines[-1])  # shown once, whole
 
@@ -110,7 +115,7 @@ def test_ui_accepts_up_to_three_times_the_hub_limit_when_splitting():
 
 
 def test_headless_always_sends_pieces_and_ok_after_the_last(monkeypatch):
-    monkeypatch.setattr(sp, "PACE", (0.05, 0.05))
+    monkeypatch.setattr(sp, "PACE", (0.1, 0.1))
     hl, s, out = make_headless()
     hl.split = "always"
     hl.link.sent.clear()

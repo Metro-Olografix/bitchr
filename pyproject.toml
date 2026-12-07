@@ -18,6 +18,11 @@ classifiers = [
   "Operating System :: MacOS",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Communications :: Chat",
 ]
 dependencies = [
@@ -27,7 +32,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pyte>=0.8"]
+dev = ["pytest>=8", "pyte>=0.8", "ruff>=0.14"]
+
+[project.urls]
+Homepage = "https://github.com/Metro-Olografix/bitchr"
+Changelog = "https://github.com/Metro-Olografix/bitchr/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Metro-Olografix/bitchr/issues"
 
 [project.scripts]
 bitchr = "bitchr.cli:main"
@@ -40,3 +50,15 @@ bitchr = ["logos/*.ans", "logos/*.asc", "logos/CREDITS.md"]
 
 [tool.setuptools.dynamic]
 version = { attr = "bitchr.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+# Errors and likely bugs only: the code's own style (Optional, List, short names) stays.
+select = ["E4", "E7", "E9", "F", "W", "B"]
+ignore = ["E741", "B905"]
