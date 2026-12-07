@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.4 — 2026-12-07
+
+No change to the client: it now also comes as a standalone binary.
+
+- Every release carries a `bitchr` executable with Python and all its
+  dependencies inside, for Linux x86_64, Linux arm64 (Raspberry Pi) and macOS
+  on Apple Silicon: download, unpack, run (see Install in the README). Linux
+  needs glibc 2.35 or newer; the macOS binary is not signed
+- Each binary is tried against a running `rnsd` before it is published
+
 ## 1.3.3 — 2026-12-07
 
 No change to the client: how BitchR is built, checked and released.
