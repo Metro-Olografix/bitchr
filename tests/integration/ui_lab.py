@@ -3,6 +3,8 @@
     python ui_lab.py <reticulum configdir> <hub identity file> <out prefix> [cols rows]
 
 BITCHR_UI_ROOM=<room> uses that room instead of a random one (README screenshots).
+BITCHR_UI_HOME=<dir> keeps the two identities there between runs (to make one a hub
+operator); BITCHR_UI_LOGO=<value> sets [ui] logo instead of a random logo.
 
 Starts `bitchr` in a pty (pyte renders the screen), a `bitchr --headless` peer
 in the same room, exchanges a few lines, switches windows, and writes
@@ -31,7 +33,10 @@ ROWS = int(sys.argv[5]) if len(sys.argv) > 5 else 34
 BIN = os.path.join(os.path.dirname(sys.executable), "bitchr")
 HUB = RNS.Destination.hash(RNS.Identity.from_file(HUB_ID), "rrc", "hub").hex()
 ROOM = os.environ.get("BITCHR_UI_ROOM") or "ui-" + os.urandom(2).hex()  # a fixed name for README screenshots
-home = tempfile.mkdtemp()
+home = os.environ.get("BITCHR_UI_HOME") or tempfile.mkdtemp()  # a fixed one keeps the identities between runs
+if os.environ.get("BITCHR_UI_LOGO"):  # e.g. auto: the README shows BitchR's own wide logo, not a random one
+    with open(f"{home}/none.toml", "w") as f:
+        f.write('[ui]\nlogo = "%s"\n' % os.environ["BITCHR_UI_LOGO"])
 
 peer = subprocess.Popen([BIN, "--headless", "--hub", HUB, "--room", ROOM, "--nick", "bob",
                          "--identity", f"{home}/bob", "--config", f"{home}/none.toml", "--configdir", CONFIGDIR],
