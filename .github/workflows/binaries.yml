@@ -1,0 +1,88 @@
+name: Binaries
+
+# A standalone `bitchr` per platform, built with PyInstaller
+# (packaging/bitchr.spec): Python and every dependency inside, nothing to
+# install. release.yml calls this on a tag and attaches the archives; on a
+# pull request it runs only when the packaging changes.
+
+on:
+  pull_request:
+    paths:
+      - packaging/**
+      - .github/workflows/binaries.yml
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the oldest Ubuntu runner, for the oldest glibc (2.35): Debian 12,
+          # Raspberry Pi OS bookworm and newer
+          - { os: ubuntu-22.04, target: linux-x86_64 }
+          - { os: ubuntu-22.04-arm, target: linux-arm64 }
+          - { os: macos-latest, target: macos-arm64 }
+          - { os: macos-15-intel, target: macos-x86_64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            packaging/requirements.txt
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install . -r packaging/requirements.txt
+      - run: pyinstaller --clean --noconfirm packaging/bitchr.spec
+      - name: the binary runs
+        run: |
+          want="bitchr $(python -c 'import bitchr; print(bitchr.__version__)')"
+          got="$(dist/bitchr --version)"
+          echo "$got"
+          test "$got" = "$want"
+          dist/bitchr --logos | grep -q 'bx:01'
+          # no shared instance: BitchR says so and exits 2 (before RNS starts)
+          set +e
+          HOME="$RUNNER_TEMP/home" dist/bitchr --headless --hub 00000000000000000000000000000001 \
+            --nick ci < /dev/null > out.txt 2>&1
+          rc=$?
+          set -e
+          cat out.txt
+          test "$rc" = 2
+      - name: the binary attaches to a shared instance
+        run: |
+          # an rnsd with no interfaces: Reticulum must load whole inside the binary
+          cfg="$RUNNER_TEMP/rns"
+          mkdir -p "$cfg"
+          printf '[reticulum]\n  share_instance = Yes\n  instance_name = bitchr-ci\n[logging]\n  loglevel = 4\n[interfaces]\n' > "$cfg/config"
+          rnsd --config "$cfg" &
+          sleep 5
+          (sleep 6 | HOME="$RUNNER_TEMP/home" dist/bitchr --headless --configdir "$cfg" \
+            --hub 00000000000000000000000000000001 --nick ci) > out.txt 2>&1
+          kill %1 || true
+          cat out.txt
+          grep -q '"event": *"status"' out.txt
+          ! grep -q -E 'Traceback|ModuleNotFoundError|ImportError' out.txt "$RUNNER_TEMP/home/.bitchr/rns.log"
+      - name: archive
+        id: archive
+        run: |
+          v="$(python -c 'import bitchr; print(bitchr.__version__)')"
+          name="bitchr-$v-${{ matrix.target }}"
+          mkdir "$name"
+          cp dist/bitchr LICENSE README.md CHANGELOG.md "$name/"
+          cp bitchr/logos/CREDITS.md "$name/LOGO-CREDITS.md"
+          tar -czf "$name.tar.gz" "$name"
+          echo "file=$name.tar.gz" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-${{ matrix.target }}
+          path: ${{ steps.archive.outputs.file }}
+          if-no-files-found: error
