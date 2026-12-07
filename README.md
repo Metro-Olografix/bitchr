@@ -16,6 +16,8 @@ radio the status bar shows hops, interface and airtime, see [LoRa](#lora).*
 
 - one window per room and per private chat, BitchX-style activity list, mentions,
   Tab completion of nicks, scrollback;
+- operators and voice as on IRC: `@nick` and `+nick` in the user list, `[@you]`
+  and the `[O/ N/ V/]` counters in the status bars, kicks and bans as they happen;
 - the radio towards the hub in the status bar: hops, interface, airtime against
   the 1% duty cycle of 868 MHz LoRa, time on the air of what you are typing;
 - built for LoRa: survives lost packets (HELLO and JOIN are repeated on the same
@@ -54,7 +56,7 @@ bookworm). The macOS binary is not signed: run
 **From source**:
 
 ```
-git clone <this repository> bitchr && cd bitchr
+git clone https://github.com/Metro-Olografix/bitchr && cd bitchr
 python3 -m venv .venv && .venv/bin/pip install .
 .venv/bin/bitchr --hub <rrc.hub destination hash> --room <room> --nick <nick>
 ```
@@ -128,6 +130,8 @@ The logos keep BitchX's BSD licence: see
 ## Windows and keys
 
 Window 1 is the hub; every room and every private chat gets its own window.
+BitchR starts on window 1, with the logo, and moves to the first room when the
+hub confirms the join.
 `[Act: 3,4]` in the status bar lists the windows with news, a mention in yellow.
 
 | Key | |
@@ -228,6 +232,9 @@ side with MeshChatX as a client. Notes:
 
 - private messages use rrcd's direct NOTICE (capability 2); MeshChatX's hub and
   client do not support them;
+- `@` and `+` in the answer to `/who`, kicks and bans announced to the room and
+  `/announce` come from the Metro Olografix fork of rrcd; with upstream rrcd
+  the marks follow the hub's mode notices only;
 - with rrcd, set `include_joined_member_list = true` if MeshChatX clients are in
   the room: without the member list they do not show who joins and leaves;
 - the MeshChatX client drops any message whose sender and text match one in its
@@ -262,7 +269,12 @@ without a network; `bitchr/rrc/link.py` is the only module that talks to RNS.
 `tests/integration/` holds checks against real hubs on a lab shared instance
 (skipped unless configured, see the docstrings): two headless clients through
 rrcd and the MeshChatX hub, hub restarts under a connected client, the screen in
-a pseudo-terminal, and a two-hop topology over TCP.
+a pseudo-terminal, and a two-hop topology over TCP. The screenshots above come
+from the pseudo-terminal one, `tests/integration/ui_lab.py`.
+
+CI runs `ruff check .`, the tests on Linux and macOS and
+`tools/check_release.py`; a release is a tag on `main`, see
+[RELEASING.md](RELEASING.md).
 
 ## Credits and license
 
