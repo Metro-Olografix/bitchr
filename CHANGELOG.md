@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.3 — 2026-12-07
+
+No change to the client: how BitchR is built, checked and released.
+
+- Releases are made by CI: pushing a tag `vX.Y.Z` on `main` checks it against
+  `__version__`, this file and the README, runs the whole CI and publishes a
+  GitHub Release with these notes, the sdist, the wheel and `SHA256SUMS`
+  (see `RELEASING.md`)
+- CI lints with ruff, installs the built wheel in a clean venv and runs it,
+  pins its actions by commit; Dependabot keeps them and the dependencies current
+- A test of long messages sent in pieces waited a fixed half second and
+  failed on slow macOS runners; it now waits for the pieces
+
 ## 1.3.2 — 2026-12-06
 
 - The status bar named the wrong interface when the hub is reachable over
