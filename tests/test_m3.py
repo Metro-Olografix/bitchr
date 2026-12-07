@@ -7,7 +7,7 @@ import pytest
 
 from bitchr import config as conf
 from bitchr.rrc import protocol as p
-from bitchr.rrc.session import Event, Session
+from bitchr.rrc.session import Session
 from bitchr.ui import theme
 from bitchr.ui.windows import ChatWindow
 

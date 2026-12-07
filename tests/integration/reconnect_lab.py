@@ -1,5 +1,8 @@
 """Kali lab: a BitchR client survives a hub restart (clean stop, and kill -9)."""
-import os, subprocess, sys, time
+import os
+import subprocess
+import sys
+import time
 import RNS
 from bitchr.rrc.session import Session
 from bitchr.rrc.link import HubLink
