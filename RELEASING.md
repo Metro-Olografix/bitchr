@@ -3,7 +3,7 @@
 A release is a tag `vX.Y.Z` on `main`. Pushing it is all there is to do: the
 **Release** workflow checks it, runs the whole CI on it and makes the GitHub
 Release, with the CHANGELOG section as notes and the sdist, the wheel, a
-standalone binary for Linux (x86_64, arm64) and macOS (arm64, x86_64) and
+standalone binary for Linux (x86_64, arm64) and macOS (arm64) and
 `SHA256SUMS` attached.
 
 1. Bump `__version__` in `bitchr/__init__.py`.
@@ -52,5 +52,5 @@ pip install . -r packaging/requirements.txt
 pyinstaller --clean --noconfirm packaging/bitchr.spec   # → dist/bitchr
 ```
 
-The macOS binaries are not signed: a downloaded one is stopped by Gatekeeper
+The macOS binary is not signed: a downloaded one is stopped by Gatekeeper
 until `xattr -d com.apple.quarantine bitchr` (the README says so).

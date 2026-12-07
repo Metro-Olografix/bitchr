@@ -39,7 +39,7 @@ the engine of its Telegram bridge.
 
 **Binary**: from the [latest release](https://github.com/Metro-Olografix/bitchr/releases/latest)
 take the archive for your system (`linux-x86_64`, `linux-arm64` for a Raspberry
-Pi, `macos-arm64`, `macos-x86_64`); it holds one `bitchr` executable with Python
+Pi, `macos-arm64` for Apple Silicon); it holds one `bitchr` executable with Python
 and everything inside:
 
 ```
@@ -48,7 +48,7 @@ tar xzf bitchr-*-linux-arm64.tar.gz
 ```
 
 Linux needs glibc 2.35 or newer (Debian 12, Ubuntu 22.04, Raspberry Pi OS
-bookworm). The macOS binaries are not signed: run
+bookworm). The macOS binary is not signed: run
 `xattr -d com.apple.quarantine bitchr` once after downloading.
 
 **From source**:
