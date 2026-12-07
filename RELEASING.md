@@ -2,7 +2,8 @@
 
 A release is a tag `vX.Y.Z` on `main`. Pushing it is all there is to do: the
 **Release** workflow checks it, runs the whole CI on it and makes the GitHub
-Release, with the CHANGELOG section as notes and the sdist, the wheel and
+Release, with the CHANGELOG section as notes and the sdist, the wheel, a
+standalone binary for Linux (x86_64, arm64) and macOS (arm64) and
 `SHA256SUMS` attached.
 
 1. Bump `__version__` in `bitchr/__init__.py`.
@@ -38,3 +39,18 @@ release exists, or make a new patch version after.
 PyPI is not published to, by choice. When it is, add a job after
 `github-release` using `pypa/gh-action-pypi-publish` with trusted publishing
 (an `id-token: write` permission and a `pypi` environment), no token.
+
+## Standalone binaries
+
+`.github/workflows/binaries.yml` builds them with PyInstaller from
+`packaging/bitchr.spec` (PyInstaller pinned in `packaging/requirements.txt`),
+then runs each against a real `rnsd` before keeping it. Linux binaries are
+built on Ubuntu 22.04 and need glibc 2.35 or newer. Locally:
+
+```
+pip install . -r packaging/requirements.txt
+pyinstaller --clean --noconfirm packaging/bitchr.spec   # → dist/bitchr
+```
+
+The macOS binary is not signed: a downloaded one is stopped by Gatekeeper
+until `xattr -d com.apple.quarantine bitchr` (the README says so).
