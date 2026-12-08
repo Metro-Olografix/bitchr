@@ -25,7 +25,7 @@ radio the status bar shows hops, interface and airtime, see [LoRa](#lora).*
 - a headless mode that speaks JSON lines, for bots and bridges;
 - only ever a **client** of a Reticulum shared instance: it never opens a radio.
 
-Status: **1.3.4**. In daily use on the Metro Olografix RRC hub, over LoRa, and as
+Status: **1.4.0**. In daily use on the Metro Olografix RRC hub, over LoRa, and as
 the engine of its Telegram bridge.
 
 ## Requirements
@@ -85,6 +85,7 @@ bell = true        # on mentions and private messages
 [lora]
 max_airtime = 0    # 0 = measure and warn only; e.g. 0.9 = hold messages at 0.9% of the last hour
 split = "auto"     # long messages in pieces of one LoRa frame: auto (over a radio), always, off
+confirm = true     # delivery confirmation with a hub that offers it (see LoRa); false = never
 interval = 10      # seconds between radio readings
 ```
 
@@ -154,6 +155,7 @@ Alt: use Esc then the digit, or enable "Use Option as Meta key".
 | `/msg <nick> <text>` · `/query <nick>` | private messages (the hub must support them: rrcd does) |
 | `/me <action>` | action in the third person |
 | `/topic [text]` · `/who` · `/names` | the room |
+| `/whois <nick>` · `/history [n]` | who is behind a nick; the room's last messages (hub commands, rrcd 0.5 and 0.6 of Metro Olografix) |
 | `/kick` `/op` `/deop` `/voice` `/devoice` `/ban` `/invite <nick>` · `/mode <flags>` | moderation; the current room is added, or write `#room` first |
 | `/nick <new>` · `/window <n>` · `/ping` · `/clear` · `/help` · `/quit` | |
 | `/logo [name]` | a BitchX logo, random or by name (see [Logos](#logos)) |
@@ -203,6 +205,22 @@ Single packets on a Reticulum link are not retransmitted, and over LoRa one gets
 lost now and then: BitchR repeats HELLO on the same link if the WELCOME does not
 come, repeats a JOIN without answer, and after five quiet minutes checks the
 link with one PING.
+
+### Delivery confirmation
+
+A single packet on a Reticulum link is not sent again if it is lost, and over
+LoRa some are. With a hub that offers it (the Metro Olografix rrcd, 0.6 and
+later; BitchR asks in its HELLO and the hub answers in its WELCOME):
+
+- the hub confirms each room message you send. Without a confirmation within
+  six link round trips (4 to 25 s) BitchR sends it once more with the same id,
+  and if that fails too it says so in the room's window;
+- BitchR confirms the room messages it receives, and the hub sends again the
+  ones you did not confirm.
+
+A confirmation is a Reticulum packet proof: about 115 bytes on the air for
+each message, sent or received. `confirm = false` under `[lora]` turns both
+off. Commands, joins and notices are never confirmed.
 
 ## Headless mode (bots and bridges)
 

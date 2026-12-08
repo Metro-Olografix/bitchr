@@ -13,7 +13,8 @@ from test_m3 import make, text_of
 
 # Every command the rrcd hub understands (rrcd/commands.py).
 HUB_COMMANDS = ["list", "who", "names", "topic", "kick", "ban", "invite", "op", "deop", "voice",
-                "devoice", "mode", "register", "unregister", "stats", "reload", "announce", "kline"]
+                "devoice", "mode", "register", "unregister", "stats", "reload", "announce", "kline",
+                "whois", "history"]
 
 USER_CONFIG = """\
 # BitchR configuration. Command-line flags override these values.

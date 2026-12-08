@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.0 — 2026-12-08
+
+Delivery confirmation with a hub that offers it (the Metro Olografix rrcd,
+0.6 and later). With any other hub nothing changes.
+
+- A room message the hub does not confirm is sent once more, with the same
+  id, and if that is not confirmed either you are told: `non confermato
+  dall'hub, forse non è arrivato: «…»`. Until now a message lost on the air
+  was lost in silence (BitchR asks the hub not to echo its messages back).
+  The wait is six link round trips, between 4 and 25 seconds
+- BitchR confirms the room messages it receives, so the hub can send again
+  the ones that did not arrive; a second copy of a message already shown is
+  dropped by its id, as before
+- A confirmation is a Reticulum packet proof, about 115 bytes on the air for
+  each message sent or received. `[lora] confirm = false` in the config turns
+  both off: BitchR then neither asks nor confirms
+- `/help hub` lists the hub's new `/whois <nick>` and `/history [n]`;
+  `/history` takes the room of the window, or `/history #room 20`
+
 ## 1.3.4 — 2026-12-07
 
 No change to the client: it now also comes as a standalone binary.

@@ -26,7 +26,8 @@ def test_hello_roundtrip():
     e = p.hello(ME, "neuro", "0.1.0")
     raw = cbor2.loads(p.encode(e))
     assert raw[1] == p.T_HELLO and raw[4] == ME and raw[7] == "neuro"
-    assert raw[6] == {0: "bitchr", 1: "0.1.0", 2: {p.CAP_NO_ECHO: True}} and len(raw[2]) == 8
+    caps = {p.CAP_NO_ECHO: True, p.CAP_PROVE_MINE: True, p.CAP_I_PROVE: True}
+    assert raw[6] == {0: "bitchr", 1: "0.1.0", 2: caps} and len(raw[2]) == 8
     back = p.decode(p.encode(e))
     assert back.type == p.T_HELLO and back.mid == e.mid
 

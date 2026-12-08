@@ -49,6 +49,11 @@ CAP_RESOURCE_ENVELOPE, CAP_ACTION, CAP_DIRECT_NOTICE = 0, 1, 2
 # rrcd fork: hub, do not send my own room messages back to me (we match them by
 # id and drop them; over LoRa each is a packet on the air). Other hubs ignore it.
 CAP_NO_ECHO = 64
+# rrcd 0.6 (Metro Olografix line): delivery proofs, asked for in HELLO and
+# listed by the hub in WELCOME. A proof is a Reticulum packet proof, about 115
+# bytes on the air.
+CAP_PROVE_MINE = 65  # hub, prove the room messages I send: I know they arrived
+CAP_I_PROVE = 66     # I prove the room messages I receive: send again if I do not
 
 # resource envelope body
 B_RES_ID, B_RES_KIND, B_RES_SIZE, B_RES_SHA256, B_RES_ENCODING = 0, 1, 2, 3, 4
@@ -169,9 +174,13 @@ def clean_nick(nick) -> Optional[str]:
     return n[:32] or None
 
 
-def hello(src: bytes, nick: str, version: str) -> Envelope:
+def hello(src: bytes, nick: str, version: str, confirm: bool = True) -> Envelope:
+    caps = {CAP_NO_ECHO: True}
+    if confirm:
+        caps[CAP_PROVE_MINE] = True
+        caps[CAP_I_PROVE] = True
     return Envelope(T_HELLO, src=src, nick=nick,
-                    body={B_HELLO_NAME: CLIENT_NAME, B_HELLO_VER: version, B_HELLO_CAPS: {CAP_NO_ECHO: True}})
+                    body={B_HELLO_NAME: CLIENT_NAME, B_HELLO_VER: version, B_HELLO_CAPS: caps})
 
 
 def normalize_room(room: str) -> str:
@@ -190,6 +199,16 @@ class Welcome:
     @property
     def direct_notice(self) -> bool:
         return bool(self.caps.get(CAP_DIRECT_NOTICE))
+
+    @property
+    def proves_mine(self) -> bool:
+        """The hub proves the room messages we send (if we asked in HELLO)."""
+        return bool(self.caps.get(CAP_PROVE_MINE))
+
+    @property
+    def wants_proofs(self) -> bool:
+        """The hub sends a room message again if we do not prove it."""
+        return bool(self.caps.get(CAP_I_PROVE))
 
 
 def parse_welcome(body: Any) -> Welcome:
