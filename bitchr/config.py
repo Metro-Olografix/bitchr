@@ -54,6 +54,11 @@ TEMPLATE = """\
 # "always" (for a bridge next to the hub: its messages reach radio listeners),
 # "off". With it on a message may be up to 3 times the hub's limit.
 # split = "auto"
+# delivery proofs with a hub that does them (rrcd 0.6): a room message the hub
+# does not confirm is sent once more, then you are told; and BitchR confirms
+# the room messages it receives, so the hub can do the same. Each confirmation
+# is a packet of about 115 bytes on the air. false = never ask, never confirm.
+# confirm = true
 """
 
 
@@ -70,6 +75,7 @@ class Config:
     max_airtime: float = 0.0  # 0 = measure and warn, never hold messages
     radio_interval: float = 10.0
     split: str = "auto"  # long messages in pieces of one LoRa frame: auto, always, off
+    confirm: bool = True  # delivery proofs with a hub that does them
 
 
 def _str(v, where):
@@ -119,6 +125,10 @@ def load(path: str = CONFIG_PATH, write_template: bool = True) -> Config:
         if lora["split"] not in ("auto", "always", "off"):
             raise ValueError('lora.split must be "auto", "always" or "off"')
         cfg.split = lora["split"]
+    if "confirm" in lora:
+        if not isinstance(lora["confirm"], bool):
+            raise ValueError("lora.confirm must be true or false")
+        cfg.confirm = lora["confirm"]
     return cfg
 
 

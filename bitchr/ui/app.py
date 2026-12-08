@@ -69,6 +69,9 @@ HELP_HUB = [
     "  /list                    le stanze pubbliche registrate, con il topic",
     "  /who [stanza]            chi c'è: @ operatore, + voce (anche /names)",
     "  /topic                   mostra il topic",
+    "  /whois <nick>            chi è: identità intera, radio o diretto,",
+    "                           da quanto è collegato, in che stanze *",
+    "  /history [n]             ultimi messaggi della stanza (10, max 30) *",
     "",
     "Per gli operatori della stanza (@)",
     "  /topic <testo>           cambia il topic (con +t solo gli operatori)",
@@ -93,6 +96,7 @@ HELP_HUB = [
     "* solo sull'hub rrcd di Metro Olografix, come il motivo di /kick e",
     "  gli annunci alla stanza di kick, ban, op e voce. Un altro hub può",
     "  rispondere \"unrecognized command\" a ciò che non conosce.",
+    "  Lo storico sta nella memoria dell'hub: un suo riavvio lo azzera.",
 ]
 ROOM_COMMANDS = {"kick", "op", "deop", "voice", "devoice", "ban", "invite", "mode",
                  "register", "unregister", "topic"}
@@ -658,6 +662,14 @@ class BitchRApp:
             room = p.normalize_room(rest) if rest else self._room_or_error()
             if room:
                 self._send(p.Envelope(p.T_MSG, room=room, body=f"/who {room}"))
+        elif cmd == "history":
+            # "/history", "/history 20", "/history #stanza 20": the hub wants
+            # the room without "#", and gets the one of this window if none
+            args = rest.split()
+            count = args.pop() if args and args[-1].isdigit() else ""
+            room = p.normalize_room(args[0]) if args else self._room_or_error()
+            if room:
+                self._send(p.Envelope(p.T_MSG, room=room, body=f"/history {room} {count}".strip()))
         elif cmd in ROOM_COMMANDS:
             first = rest.split(" ")[0] if rest else ""
             if first.startswith("#") or (first and p.normalize_room(first) in s.joined):

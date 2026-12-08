@@ -34,6 +34,10 @@ BACKOFF = (5, 10, 20, 40, 60)
 # and the reconnect loop takes over. One small packet per quiet period.
 IDLE_PING = 300.0
 PING_TIMEOUT = 60.0
+# Delivery proofs (rrcd 0.6, protocol.CAP_PROVE_MINE): how long to wait for the
+# hub's proof of a room message before sending it once more. Six link RTTs, as
+# RNS itself reckons, within these seconds.
+PROOF_WAIT = (4.0, 25.0)
 
 
 def load_identity(RNS, path: str):
@@ -64,6 +68,13 @@ class HubLink:
         self.on_path: Optional[Callable[[], None]] = None  # called as a link is opened, when the hops are read
         self.connected = threading.Event()
         self.idle_ping = IDLE_PING
+        # Delivery proofs with a hub that does them ([lora] confirm): our room
+        # messages are sent once more if the hub's proof does not come, and we
+        # prove the ones we receive so the hub can do the same for us.
+        self.confirm = True
+        self.confirmed = 0    # our room messages the hub proved
+        self.resent = 0       # sent once more for lack of a proof
+        self.unconfirmed = 0  # never proved: told to the user
         self._join_sent: dict = {}  # room -> (monotonic time of last JOIN, tries)
         self._stop = threading.Event()
         self._closed = threading.Event()
@@ -206,6 +217,9 @@ class HubLink:
         dest = RNS.Destination(hub_identity, RNS.Destination.OUT, RNS.Destination.SINGLE,
                                p.HUB_APP_NAME, *p.HUB_ASPECTS)
         established = threading.Event()
+        if self.confirm and hasattr(dest, "set_proof_requested_callback"):
+            dest.set_proof_strategy(RNS.Destination.PROVE_APP)
+            dest.set_proof_requested_callback(self._proof_requested)
         link = RNS.Link(dest, established_callback=lambda l: established.set(),
                         closed_callback=self._link_closed)
         link.set_packet_callback(self._on_packet)
@@ -231,7 +245,8 @@ class HubLink:
             if tries < HELLO_TRIES and time.time() - t0 >= tries * retry:
                 if tries:
                     self._status(f"nessun WELCOME: ripeto HELLO ({tries + 1}/{HELLO_TRIES})")
-                self.send(p.hello(self.identity.hash, self.session.nick, _version()))
+                self.send(p.hello(self.identity.hash, self.session.nick, _version(),
+                                  confirm=self.confirm))
                 tries += 1
             if self._stop.wait(0.1) or self._closed.is_set():
                 break
@@ -269,8 +284,69 @@ class HubLink:
         if mdu and len(data) > mdu:
             self.emit(Event("error", text=f"messaggio troppo grande per il link ({len(data)} > {mdu} byte)"))
             return False
-        self.RNS.Packet(link, data).send()
+        receipt = self.RNS.Packet(link, data).send()
+        if self._wants_proof(env):
+            self._await_proof(receipt, env, data, link, tries=0)
         return True
+
+    # ── delivery proofs ──────────────────────────────────────────────────
+
+    def _wants_proof(self, env: p.Envelope) -> bool:
+        """A room message (not a command) to a hub that proves them."""
+        w = self.session.welcome
+        if not (self.confirm and w is not None and w.proves_mine):
+            return False
+        if env.type not in (p.T_MSG, p.T_ACTION) or not env.room:
+            return False
+        return not (env.type == p.T_MSG and isinstance(env.body, str)
+                    and env.body.lstrip().startswith("/"))
+
+    def _await_proof(self, receipt, env: p.Envelope, data: bytes, link, tries: int) -> None:
+        if not receipt or not hasattr(receipt, "set_timeout_callback"):
+            return
+        lo, hi = PROOF_WAIT
+        rtt = getattr(link, "rtt", None)
+        wait = 6.0 * rtt if isinstance(rtt, (int, float)) else lo
+        receipt.set_timeout(min(max(wait, lo), hi))
+        receipt.set_delivery_callback(lambda _r: self._proved())
+        receipt.set_timeout_callback(lambda _r: self._not_proved(env, data, link, tries))
+
+    def _proved(self) -> None:
+        self.confirmed += 1
+
+    def _not_proved(self, env: p.Envelope, data: bytes, link, tries: int) -> None:
+        """RNS's thread: the hub's proof did not come in time. Once more, with
+        the same id (the hub does not pass a copy on twice); then say so."""
+        alive = link is self.link and getattr(link, "status", None) == self.RNS.Link.ACTIVE
+        if tries == 0 and alive:
+            self.resent += 1
+            try:
+                receipt = self.RNS.Packet(link, data).send()
+            except Exception:
+                receipt = None
+            self._await_proof(receipt, env, data, link, tries=1)
+            if receipt:
+                return
+        self.unconfirmed += 1
+        text = env.body if isinstance(env.body, str) else ""
+        shown = text if len(text) <= 40 else text[:39] + "…"
+        self.emit(Event("error", room=env.room,
+                        text=f"non confermato dall'hub, forse non è arrivato: «{shown}»"))
+
+    def _proof_requested(self, packet) -> bool:
+        """RNS asks, packet by packet, whether to prove what the hub sent us:
+        yes for a room message, if the hub said it sends again without a proof
+        (other hubs never asked, and a proof is airtime)."""
+        try:
+            w = self.session.welcome
+            link = self.link
+            if w is None or not w.wants_proofs or link is None:
+                return False
+            plain = link.decrypt(packet.data)
+            return any(e.type in (p.T_MSG, p.T_ACTION) and e.room
+                       for e in p.decode_stream(plain or b""))
+        except Exception:
+            return False
 
     def _on_packet(self, data: bytes, _packet) -> None:
         for env in p.decode_stream(data):

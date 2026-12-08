@@ -116,6 +116,7 @@ def main(argv=None) -> None:
         print(f"bitchr: logo: {e}", file=sys.stderr)
         raise SystemExit(2) from None
     link = HubLink(RNS, identity, a.hub_hash, session, ui.post, rooms=ui.rooms)
+    link.confirm = a.cfg.confirm
     ui.link = link
     from .rrc.radio import RadioMonitor
     from .rrc.session import Event
@@ -153,6 +154,7 @@ def _run_headless(RNS, a, identity) -> None:
     session = Session(identity.hash, a.nick, lambda ev: hl.on_event(ev))
     hl = Headless(session, [p.normalize_room(r) for r in a.rooms], split=a.cfg.split)
     link = HubLink(RNS, identity, a.hub_hash, session, hl.on_event, rooms=hl.rooms)
+    link.confirm = a.cfg.confirm
     hl.link = link
 
     def on_limit(over, st):
