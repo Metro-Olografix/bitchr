@@ -25,7 +25,7 @@ radio the status bar shows hops, interface and airtime, see [LoRa](#lora).*
 - a headless mode that speaks JSON lines, for bots and bridges;
 - only ever a **client** of a Reticulum shared instance: it never opens a radio.
 
-Status: **1.4.0**. In daily use on the Metro Olografix RRC hub, over LoRa, and as
+Status: **1.5.0**. In daily use on the Metro Olografix RRC hub, over LoRa, and as
 the engine of its Telegram bridge.
 
 ## Requirements
@@ -76,6 +76,7 @@ nick = "NeURo"
 rooms = ["olografix", "romhack"]           # joined at start and after every reconnect
 configdir = "~/.reticulum"                 # the shared instance's config directory
 identity = "~/.bitchr/identity"
+announce = 0                               # hours between announces of our identity (see below); 0 = never
 
 [ui]
 logo = "random"    # a BitchX logo at every start (see Logos), bx:<name>, auto, classic, wide, none, or a file
@@ -90,7 +91,20 @@ interval = 10      # seconds between radio readings
 ```
 
 With that file, `bitchr` alone is enough. Command-line flags win over the file:
-`--hub`, `--nick`, `--room` (repeatable), `--configdir`, `--identity`, `--config`.
+`--hub`, `--nick`, `--room` (repeatable), `--configdir`, `--identity`, `--config`,
+`--announce`.
+
+### Announcing your identity
+
+BitchR only opens a link to the hub, so on its own the network never hears of
+its identity. A hub that wants to know how a client reaches it, like the
+Metro Olografix rrcd (0.6.2 and later, which slows down only links that cross
+a radio), then has to guess from the link's round trip time. With
+`announce = 6` (or `--announce 6`) BitchR announces the destination
+`bitchr.client` with its identity at start and every 6 hours, with the nick
+as app data, and keeps it registered while it runs. Each announce also goes
+out on the radios of your shared instance, well under a second of airtime;
+the shortest interval is 0.25 hours. Off by default.
 
 A theme file overrides any of `gray dark white blue bblue cyan green yellow
 magenta red hilite status_bar act_mention air_warn air_bad input prompt screen`

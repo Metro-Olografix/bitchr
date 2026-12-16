@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0 — 2026-12-16
+
+- BitchR can announce a destination with its identity: `[server] announce =
+  <hours>` or `--announce <hours>`, off by default (0). At start and then
+  every that many hours it announces `bitchr.client` with the nick as app
+  data, and keeps it registered while it runs, so the shared instance keeps
+  a path to it. A hub can then ask its Reticulum instance which interface the
+  client comes in on instead of guessing from the round trip time: the
+  Metro Olografix rrcd 0.6.2 does, and showed BitchR as "direct" instead of
+  local or TCP. Each announce also goes out on the radios (well under a
+  second of airtime); the shortest interval is 0.25 hours
+
 ## 1.4.0 — 2026-12-08
 
 Delivery confirmation with a hub that offers it (the Metro Olografix rrcd,

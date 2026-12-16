@@ -23,6 +23,8 @@ def _args(argv=None):
                     help="no screen: JSON events on stdout, JSON commands on stdin (see bitchr/headless.py)")
     ap.add_argument("--split", choices=("auto", "always", "off"), default=None,
                     help="long messages in pieces of one LoRa frame (default: [lora] split, else auto)")
+    ap.add_argument("--announce", type=float, default=None, metavar="HOURS",
+                    help="announce our identity every HOURS hours (0 = never; default: [server] announce, 0)")
     ap.add_argument("--logos", action="store_true",
                     help="list the BitchX logos (for [ui] logo = \"bx:<name>\" and /logo) and exit")
     ap.add_argument("--version", action="version", version=f"bitchr {__version__}")
@@ -49,6 +51,11 @@ def _args(argv=None):
     a.identity = conf.expand(a.identity or cfg.identity)
     if a.split:
         cfg.split = a.split
+    if a.announce is not None:
+        try:
+            cfg.announce = conf.check_announce(a.announce, "--announce")
+        except ValueError as e:
+            ap.error(str(e))
     a.cfg = cfg
     return a
 
@@ -136,9 +143,13 @@ def main(argv=None) -> None:
     link.on_path = radio.pin
     link.start()
     radio.start()
+    from .rrc import announce
+    announcer = announce.start(RNS, identity, a.cfg.announce, a.nick)
     try:
         ui.run()
     finally:
+        if announcer:
+            announcer.stop()
         radio.stop()
         link.stop()
 
@@ -168,10 +179,14 @@ def _run_headless(RNS, a, identity) -> None:
     link.on_path = radio.pin
     link.start()
     radio.start()
+    from .rrc import announce
+    announcer = announce.start(RNS, identity, a.cfg.announce, a.nick)
     try:
         hl.run()
     except KeyboardInterrupt:
         pass
     finally:
+        if announcer:
+            announcer.stop()
         radio.stop()
         link.stop()
