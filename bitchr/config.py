@@ -30,6 +30,11 @@ TEMPLATE = """\
 # Reticulum config directory of the running shared instance (default: RNS's own)
 # configdir = "~/.reticulum"
 # identity = "~/.bitchr/identity"
+# announce a destination with this identity every N hours (0 = never, at least
+# 0.25), so a hub like rrcd can tell which interface you come in on. Each
+# announce also goes out on the radios of the shared instance (under a second
+# of airtime).
+# announce = 0
 
 [ui]
 # logo: "random" (a BitchX logo that fits the terminal, a new one at every
@@ -76,6 +81,7 @@ class Config:
     radio_interval: float = 10.0
     split: str = "auto"  # long messages in pieces of one LoRa frame: auto, always, off
     confirm: bool = True  # delivery proofs with a hub that does them
+    announce: float = 0.0  # hours between announces of our identity; 0 = never
 
 
 def _str(v, where):
@@ -106,6 +112,8 @@ def load(path: str = CONFIG_PATH, write_template: bool = True) -> Config:
     cfg.rooms = rooms
     cfg.configdir = _str(server.get("configdir"), "server.configdir")
     cfg.identity = _str(server.get("identity"), "server.identity") or cfg.identity
+    if "announce" in server:
+        cfg.announce = check_announce(server["announce"], "server.announce")
     cfg.logo = _str(ui.get("logo"), "ui.logo") or "random"
     cfg.theme = _str(ui.get("theme"), "ui.theme")
     bell = ui.get("bell", True)
@@ -130,6 +138,15 @@ def load(path: str = CONFIG_PATH, write_template: bool = True) -> Config:
             raise ValueError("lora.confirm must be true or false")
         cfg.confirm = lora["confirm"]
     return cfg
+
+
+def check_announce(v, where: str = "announce") -> float:
+    """Hours between announces: 0 (never) or at least 0.25."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+        raise ValueError(f"{where} must be a number of hours >= 0")
+    if 0 < v < 0.25:
+        raise ValueError(f"{where} must be 0 (never) or at least 0.25 hours")
+    return float(v)
 
 
 def default_nick() -> str:
